@@ -161,6 +161,34 @@ export function AdminAccessPanel({ user, onStatusMessage }: AdminAccessPanelProp
     }
   }
 
+  async function cancel(invitation: AdminInvitationView) {
+    if (invitation.status !== "pending") return;
+    const actionKey = `cancel-${invitation.id}`;
+    if (actionInProgress === actionKey) return;
+    if (!window.confirm(`Cancel the invitation for ${invitation.email}?`)) return;
+
+    setActionInProgress(actionKey);
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch(`/api/admin/invitations/${invitation.id}/cancel`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${idToken}` },
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (!res.ok || !data.ok) {
+        onStatusMessage(data.error ?? "Cancel failed.");
+        return;
+      }
+      onStatusMessage(`Invitation for ${invitation.email} cancelled.`);
+      await load();
+    } catch (error) {
+      console.error(error);
+      onStatusMessage("Cancel failed. Please try again.");
+    } finally {
+      setActionInProgress(null);
+    }
+  }
+
   async function updateAdmin(
     target: AdminUserView,
     updates: Partial<Pick<AdminUserView, "role" | "status">>
@@ -447,7 +475,11 @@ export function AdminAccessPanel({ user, onStatusMessage }: AdminAccessPanelProp
           <p className="mt-3 text-sm text-muted-foreground">No pending invitations.</p>
         ) : (
           <ul className="mt-4 divide-y divide-stone">
-            {invitations.map((invitation) => (
+            {invitations.map((invitation) => {
+              const expired =
+                !invitation.expiresAt ||
+                new Date(invitation.expiresAt).getTime() <= Date.now();
+              return (
               <li
                 key={invitation.id}
                 className="flex flex-col gap-3 py-3 sm:flex-row sm:items-center sm:justify-between"
@@ -456,6 +488,9 @@ export function AdminAccessPanel({ user, onStatusMessage }: AdminAccessPanelProp
                   <p className="font-medium">{invitation.email}</p>
                   <p className="text-sm text-muted-foreground">
                     Role: {invitation.role} • Invited: {formatAdminDate(invitation.createdAt)}
+                    {" "}
+                    • {expired ? "Expired" : "Expires"}
+                    {invitation.expiresAt ? `: ${formatAdminDate(invitation.expiresAt)}` : ""}
                     {invitation.lastEmailAttemptAt ? (
                       <>
                         {" "}
@@ -466,7 +501,7 @@ export function AdminAccessPanel({ user, onStatusMessage }: AdminAccessPanelProp
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Badge variant="outline">Pending</Badge>
+                  <Badge variant="outline">{expired ? "Expired" : "Pending"}</Badge>
                   <Button
                     size="sm"
                     variant="outline"
@@ -478,9 +513,21 @@ export function AdminAccessPanel({ user, onStatusMessage }: AdminAccessPanelProp
                       ? "Sending..."
                       : "Resend email"}
                   </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    aria-label={`Cancel invitation for ${invitation.email}`}
+                    disabled={actionInProgress === `cancel-${invitation.id}`}
+                    onClick={() => cancel(invitation)}
+                  >
+                    {actionInProgress === `cancel-${invitation.id}`
+                      ? "Cancelling..."
+                      : "Cancel"}
+                  </Button>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
       </section>

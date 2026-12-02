@@ -11,6 +11,7 @@ import {
 import { runResendInvitationCore } from "@/lib/admin-invitation-resend-core";
 import {
   getInvitationById,
+  invitationExpiryFrom,
   recordInvitationEmailAttempt,
 } from "@/lib/admin-invitations";
 import { canResendInvitation } from "@/lib/admin-invitation-resend-policy";
@@ -80,12 +81,16 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
       }
 
       // Claim the send attempt before calling Resend so concurrent resend
-      // requests cannot pass the cooldown check simultaneously.
+      // requests cannot pass the cooldown check simultaneously. A resend is
+      // a superadmin re-affirming the invitation, so it renews the expiry.
+      const now = Timestamp.now();
+      const expiresAt = invitationExpiryFrom(now.toMillis());
       t.update(invitationRef, {
-        lastEmailAttemptAt: Timestamp.now(),
+        lastEmailAttemptAt: now,
+        expiresAt,
       });
 
-      return { ok: true as const, invitation: current };
+      return { ok: true as const, invitation: { ...current, expiresAt } };
     });
 
     if (!claim.ok) {
