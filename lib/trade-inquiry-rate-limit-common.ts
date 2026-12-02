@@ -51,9 +51,16 @@ export function tradeInquiryRateLimitBucket(clientIp: string): string {
   if (isIPv4(ip)) return ip;
   const unzoned = ip.split("%")[0]!;
   if (isIPv6(unzoned)) {
-    const mapped = unzoned.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (mapped && isIPv4(mapped[1]!)) return mapped[1]!;
     const groups = expandIpv6(unzoned);
+    // ::ffff:0:0/96 in any spelling (dotted, hex, fully expanded).
+    if (
+      groups &&
+      groups.slice(0, 5).every((g) => g === 0) &&
+      groups[5] === 0xffff
+    ) {
+      const [hi, lo] = [groups[6]!, groups[7]!];
+      return [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join(".");
+    }
     if (groups) {
       return `${groups
         .slice(0, 4)

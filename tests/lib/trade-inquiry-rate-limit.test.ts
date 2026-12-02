@@ -71,6 +71,20 @@ describe("tradeInquiryRateLimitBucket", () => {
     assert.equal(tradeInquiryRateLimitBucket("::ffff:203.0.113.10"), "203.0.113.10");
   });
 
+  it("treats hex and fully expanded IPv4-mapped spellings as the IPv4 address", () => {
+    for (const spelling of [
+      "::ffff:cb00:710a",
+      "0:0:0:0:0:ffff:cb00:710a",
+      "0000:0000:0000:0000:0000:FFFF:203.0.113.10",
+    ]) {
+      assert.equal(tradeInquiryRateLimitBucket(spelling), "203.0.113.10", spelling);
+    }
+    assert.notEqual(
+      tradeInquiryRateLimitBucket("::ffff:cb00:710a"),
+      tradeInquiryRateLimitBucket("::ffff:c633:6401")
+    );
+  });
+
   it("keys IPv6 per /64 so rotating within one allocation shares a budget", () => {
     const a = tradeInquiryRateLimitBucket("2001:db8:1:2:aaaa::1");
     const b = tradeInquiryRateLimitBucket("2001:0DB8:0001:0002:ffff:eeee:dddd:cccc");
