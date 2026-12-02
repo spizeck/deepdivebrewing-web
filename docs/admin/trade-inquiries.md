@@ -37,7 +37,7 @@ When a visitor submits the form:
 1. The browser sends a `POST` request to `/api/trade-inquiry`.
 2. The server validates that the required fields are present.
 3. If the honeypot field is filled, the request is ignored but responds with success so bots do not know they were blocked.
-4. The server checks a per-IP rate limit (5 submissions per 10 minutes).
+4. The server checks a per-IP rate limit (5 submissions per 10 minutes), shared across all server instances. If that check cannot run (a database outage), the submission is refused with a "try again in a few minutes" message rather than accepted unchecked.
 5. The server **persists the inquiry to the `tradeLeads` Firestore collection** — this is the durable record — and writes a `lead_created` entry to the lead's `activities` history.
 6. The server sends a notification email through **Resend** to the address configured in `TRADE_NOTIFICATION_EMAIL` (falling back to the legacy `TRADE_INQUIRY_TO_EMAIL` when unset). The email's reply-to address is set to the submitter's email, and the body links directly to the lead in the pipeline.
 7. If the email fails after the inquiry was saved, the submission still counts as received — the inquiry is safely stored and the failure is logged for operators.

@@ -98,6 +98,18 @@ describe("firestore.rules", () => {
     }
   });
 
+  it("keeps trade-inquiry rate-limit buckets server-only", () => {
+    const start = rules.indexOf("match /tradeInquiryRateLimits/{bucketId}");
+    assert.ok(start > -1, "Expected the tradeInquiryRateLimits deny-all match");
+    const end = rules.indexOf("match /", start + 1);
+    const section = rules.slice(start, end);
+    assert.ok(
+      section.includes("allow read, write: if false"),
+      "Expected tradeInquiryRateLimits to deny all client access"
+    );
+    assert.ok(!/allow\s+(read|write|get|list|create|update|delete)[^;]*if\s+(?!false)/.test(section));
+  });
+
   it("keeps tradeLeads and its subcollections fully server-side (Issues #150, #152)", () => {
     // Scope assertions to the tradeLeads block itself (everything until the
     // next sibling match) so a deny elsewhere in the file can't mask a

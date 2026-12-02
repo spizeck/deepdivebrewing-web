@@ -81,6 +81,13 @@ service cloud.firestore {
       }
     }
 
+    // /api/trade-inquiry rate-limit buckets: hashed client-IP keys and recent
+    // submission timestamps, written only by the route via the Admin SDK and
+    // expired by a TTL policy on `expiresAt`. No client may read or write.
+    match /tradeInquiryRateLimits/{bucketId} {
+      allow read, write: if false;
+    }
+
     // Payment records (#155) carry customer PII and Stripe identifiers and
     // are read/written exclusively server-side — /api/admin/payments* behind
     // requireAdminActor and /api/webhooks/stripe behind signature
