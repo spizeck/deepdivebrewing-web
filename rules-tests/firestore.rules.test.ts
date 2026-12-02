@@ -297,6 +297,43 @@ describe("superadmin collections", () => {
   });
 });
 
+describe("tradeInquiryRateLimits denies all client access", () => {
+  const bucket = {
+    hits: [Date.now()],
+    expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+  };
+
+  async function seedBucket(): Promise<void> {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "tradeInquiryRateLimits", "b1"), bucket);
+    });
+  }
+
+  it("denies unauthenticated and non-admin reads and writes", async () => {
+    await seedBucket();
+    for (const db of [
+      testEnv.unauthenticatedContext().firestore(),
+      testEnv.authenticatedContext("visitor1").firestore(),
+    ]) {
+      await assertFails(getDoc(doc(db, "tradeInquiryRateLimits", "b1")));
+      await assertFails(getDocs(collection(db, "tradeInquiryRateLimits")));
+      await assertFails(setDoc(doc(db, "tradeInquiryRateLimits", "b2"), bucket));
+      // Resetting one's own budget must be impossible.
+      await assertFails(updateDoc(doc(db, "tradeInquiryRateLimits", "b1"), { hits: [] }));
+      await assertFails(deleteDoc(doc(db, "tradeInquiryRateLimits", "b1")));
+    }
+  });
+
+  it("denies even active superadmins — buckets are server-only via the Admin SDK", async () => {
+    await seedAdminRecord("super1", "superadmin", "active");
+    await seedBucket();
+    const db = adminContext("super1", "superadmin").firestore();
+    await assertFails(getDoc(doc(db, "tradeInquiryRateLimits", "b1")));
+    await assertFails(setDoc(doc(db, "tradeInquiryRateLimits", "b2"), bucket));
+    await assertFails(deleteDoc(doc(db, "tradeInquiryRateLimits", "b1")));
+  });
+});
+
 describe("tradeLeads denies all client access", () => {
   it("denies unauthenticated creates, even with the persisted schema", async () => {
     const db = testEnv.unauthenticatedContext().firestore();

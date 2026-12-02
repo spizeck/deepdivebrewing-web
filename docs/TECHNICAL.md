@@ -268,6 +268,26 @@ in code are listed.
   Firestore deletes do not cascade). No
   automated deletion exists.
 
+### `tradeInquiryRateLimits`
+
+- **Purpose:** shared sliding-window rate limit for `POST /api/trade-inquiry`
+  (5 accepted submissions per client bucket per 10 minutes), enforced the
+  same way on every serverless instance.
+- **Document id:** SHA-256 of a namespaced client bucket — the IPv4 address,
+  or the IPv6 /64 prefix (IPv4-mapped IPv6 counts as IPv4). Raw IPs are never
+  stored.
+- **Fields:** `hits` (epoch-ms timestamps of accepted submissions still in the
+  window, at most 5) and `expiresAt` (Timestamp: newest hit + 10 minutes).
+- **Writes:** server-only — `checkTradeInquiryRateLimit()` in
+  `lib/trade-inquiry-rate-limit-common.ts` reads and updates the bucket in an
+  Admin SDK transaction, wired by `lib/trade-inquiry-rate-limit.ts`.
+- **Visibility:** **no client access at all** (`read, write: if false`).
+- **Retention:** a Firestore TTL policy on `expiresAt` (declared in
+  `firestore.indexes.json`, which also exempts the field from single-field
+  indexing) deletes expired buckets, normally within 24 hours of expiry.
+  Expired hits are ignored by the limiter regardless, so TTL lag never
+  affects correctness — it only bounds storage.
+
 ### `adminUsers`
 
 - **Purpose:** source of truth (with custom claims) for who is an administrator.
@@ -422,7 +442,7 @@ API routes (with rollback on partial failure — see §7/§8).
   (audit logs additionally immutable — `update, delete: if false`); in practice
   only Admin SDK server code touches admin collections; `tradeLeads` and its
   `activities` subcollection deny all client access — leads are written
-  server-side only. A catch-all rule
+  server-side only — as does `tradeInquiryRateLimits`. A catch-all rule
   denies everything else.
 - **Storage:** `storage.rules` allows public reads and active-admin writes
   (`hasActiveAdmin`); images are stored under the `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`
@@ -635,10 +655,14 @@ notification.** (Owner decision, #57.)
      lead is persisted or notification attempted;
    - treats a filled `website` honeypot as spam and **returns fake `ok: true`
      without persisting or notifying**;
-   - applies an in-memory rate limit — max 5 requests per client IP per
-     10 minutes (`x-forwarded-for`/`x-real-ip`), 429 beyond that. Being a
-     per-instance `Map`, it resets on cold start and does not coordinate
-     across serverless instances.
+   - applies a shared rate limit — max 5 accepted submissions per client
+     bucket (IPv4 address or IPv6 /64, from `x-forwarded-for`/`x-real-ip`)
+     per sliding 10 minutes, 429 beyond that. The count lives in the
+     server-only `tradeInquiryRateLimits` Firestore collection (transactional,
+     shared by all serverless instances, survives cold starts). If the
+     limiter cannot reach Firestore the route **fails closed** with 503 and
+     logs `trade_inquiry.rate_limit_unavailable` — nothing is persisted or
+     emailed.
 3. **Persistence:** `persistTradeLead()` writes the inquiry to `tradeLeads`
    via the Admin SDK (`buildTradeLeadRecord()` in
    `lib/trade-leads-common.ts` shapes the document), along with a
@@ -665,8 +689,8 @@ notification.** (Owner decision, #57.)
 6. **Privacy/security:** submitted PII (business/contact/email/phone/message)
    is stored in `tradeLeads` — readable only via the Admin SDK / Firebase
    console since rules deny all client access — and transits to Resend and
-   the configured inbox. Spam controls are the honeypot plus the per-instance
-   IP rate limit — no captcha. The route is unauthenticated by design.
+   the configured inbox. Spam controls are the honeypot plus the shared
+   Firestore-backed IP rate limit — no captcha. The route is unauthenticated by design.
 
 ### Admin pipeline (`/admin/trade`, issue #150)
 
@@ -1121,7 +1145,7 @@ placeholder values exist anywhere in CI.
 | Environment secrets | Server-only vars never prefixed `NEXT_PUBLIC_`; CI uses no env at all; `.env.local` is gitignored. |
 | Security headers / CSP | `next.config.ts` `headers()` sets `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`, `Strict-Transport-Security`, and a CSP allowing self + Firebase/GA/Vercel origins; `redirects()` forces HTTPS + apex domain. |
 | Audit trail | `adminAuditLogs` records sensitive admin actions (best-effort writes). |
-| Spam boundary | Trade form honeypot (fake success) + per-instance in-memory IP rate limit (5/10 min); unauthenticated endpoint writes nothing. |
+| Spam boundary | Trade form honeypot (fake success) + shared Firestore-backed IP rate limit (5/10 min, `tradeInquiryRateLimits`, fails closed); the endpoint's only unauthenticated writes are server-side via the Admin SDK. |
 
 `SECURITY.md` documents the vulnerability-reporting policy and the
 public-vs-secret configuration split;
@@ -1149,11 +1173,12 @@ fixed in this PR.
   a lazy server-only singleton validated at send time, and `lib/firebase.ts`
   exposes lazy `getFirebase*()` getters. `next build` requires no env.
 - **In-memory, per-instance state**: the rebuild cooldown in
-  `/api/admin/rebuild` and the trade-inquiry rate limiter are both
-  process-local (`Map`/module state) — they reset on cold start, do not
-  coordinate across serverless instances, and the cooldown differs from the
-  persisted `meta/siteRebuild.cooldownUntil` bookkeeping. Acceptable at
-  current scale; worth revisiting under **#18/#20** follow-ups.
+  `/api/admin/rebuild` is process-local module state — it resets on cold
+  start, does not coordinate across serverless instances, and differs from
+  the persisted `meta/siteRebuild.cooldownUntil` bookkeeping. Acceptable at
+  current scale; worth revisiting under **#18/#20** follow-ups. (The
+  trade-inquiry rate limiter moved to the shared `tradeInquiryRateLimits`
+  collection.)
 - **`content/` is a dead directory** (`.gitkeep` only); MDX lives under
   `app/(pages)`. Minor cleanup candidate.
 - **No ISR/revalidation strategy**: public content is fully build-time; every

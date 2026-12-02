@@ -219,6 +219,7 @@ emits **single-line JSON** so Vercel's log search can filter reliably:
 | `trade_inquiry.persistence_failed` | Firestore write failed — the customer saw an error (`requestId` + error) |
 | `trade_inquiry.notification_sent` | Resend notification delivered after persistence (`leadId`, `requestId`) |
 | `trade_inquiry.notification_failed` | Notification failed/unconfigured **after** the lead was stored — the inquiry is NOT lost; check `TRADE_NOTIFICATION_EMAIL`/`TRADE_INQUIRY_TO_EMAIL`/`RESEND_API_KEY` and the `leadId` (`leadId`, `requestId` + error) |
+| `trade_inquiry.rate_limit_unavailable` | The shared rate limiter could not reach Firestore — the request failed closed with 503 and nothing was stored or emailed (`requestId` + error) |
 | `trade_inquiry.unexpected` | Unhandled error in the inquiry route |
 | `trade_lead.email_sent` | Admin sent customer-facing email from the lead workspace (`leadId`, `communicationId`, `requestId` — never the body or recipient) |
 | `trade_lead.{get,update,note,email_send}_failed` | Unhandled errors in the lead API routes (`leadId`, `requestId` + error) |
@@ -301,7 +302,7 @@ server error to Vercel). Unknown URLs render the branded `app/not-found.tsx`
 - Browser `console.error` detail stays in the user's browser — the Sentry
   browser SDK reports uncaught exceptions and boundary failures (sanitized)
   but not console output or breadcrumbs.
-- Per-instance rate limits/cooldowns reset on cold start (see
-  `docs/TECHNICAL.md` §16) and emit no metrics.
+- The per-instance rebuild cooldown resets on cold start (see
+  `docs/TECHNICAL.md` §16); rate-limit rejections emit no metrics.
 - Analytics-quality questions (event coverage, conversions) are Issue #24's
   scope, kept separate from operational observability.

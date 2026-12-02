@@ -217,7 +217,9 @@ export interface TradeInquiryRouteResult {
 }
 
 export interface TradeInquiryRouteDeps {
-  isRateLimited: (clientIp: string) => boolean;
+  // Shared (cross-instance) limiter. Rejects when the backing store is
+  // unavailable; the pipeline then fails closed with 503.
+  isRateLimited: (clientIp: string, requestId: string) => Promise<boolean>;
   submit: (
     input: TradeLeadInput,
     requestId: string
@@ -303,7 +305,25 @@ export async function handleTradeInquiry(
     return { status: 200, body: { ok: true } };
   }
 
-  if (deps.isRateLimited(context.clientIp)) {
+  // Fail closed: if the limiter cannot be consulted, accept nothing rather
+  // than let an outage disable spam protection. The limiter shares Firestore
+  // with lead persistence, so such a submission would almost always fail to
+  // persist anyway. The limiter logs the cause.
+  let limited: boolean;
+  try {
+    limited = await deps.isRateLimited(context.clientIp, context.requestId);
+  } catch {
+    return {
+      status: 503,
+      body: {
+        ok: false,
+        error:
+          "We can't accept inquiries right now. Please try again in a few minutes.",
+      },
+    };
+  }
+
+  if (limited) {
     return {
       status: 429,
       body: { ok: false, error: "Too many requests. Please try again later." },

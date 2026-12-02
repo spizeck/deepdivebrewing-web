@@ -1,14 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getRequestId, logError } from "@/lib/log";
+import { isTradeInquiryRateLimited } from "@/lib/trade-inquiry-rate-limit";
 import { submitTradeInquiry } from "@/lib/trade-leads";
 import {
   handleTradeInquiry,
   type TradeInquiryBody,
 } from "@/lib/trade-leads-common";
-
-const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
-const RATE_LIMIT_MAX = 5;
-const requestLogByIp = new Map<string, number[]>();
 
 function getClientIp(req: NextRequest): string {
   const forwardedFor = req.headers.get("x-forwarded-for");
@@ -19,22 +16,6 @@ function getClientIp(req: NextRequest): string {
 
   const realIp = req.headers.get("x-real-ip")?.trim();
   return realIp || "unknown";
-}
-
-function isRateLimited(ip: string): boolean {
-  const now = Date.now();
-  const recent = (requestLogByIp.get(ip) ?? []).filter(
-    (timestamp) => now - timestamp < RATE_LIMIT_WINDOW_MS
-  );
-
-  if (recent.length >= RATE_LIMIT_MAX) {
-    requestLogByIp.set(ip, recent);
-    return true;
-  }
-
-  recent.push(now);
-  requestLogByIp.set(ip, recent);
-  return false;
 }
 
 export async function POST(req: NextRequest) {
@@ -53,7 +34,7 @@ export async function POST(req: NextRequest) {
     const result = await handleTradeInquiry(
       body,
       { clientIp: getClientIp(req), requestId },
-      { isRateLimited, submit: submitTradeInquiry }
+      { isRateLimited: isTradeInquiryRateLimited, submit: submitTradeInquiry }
     );
     return NextResponse.json(result.body, { status: result.status });
   } catch (error) {

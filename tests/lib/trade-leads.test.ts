@@ -214,7 +214,7 @@ describe("handleTradeInquiry", () => {
     const deps: TradeInquiryRouteDeps = {
       isRateLimited:
         overrides.isRateLimited ??
-        (() => {
+        (async () => {
           calls.push("isRateLimited");
           return false;
         }),
@@ -417,9 +417,11 @@ describe("handleTradeInquiry", () => {
   });
 
   it("returns 429 and does not submit when rate limited", async () => {
+    const seen: [string, string][] = [];
     const { deps, calls } = routeDeps({
-      isRateLimited: () => {
+      isRateLimited: async (clientIp, requestId) => {
         calls.push("isRateLimited");
+        seen.push([clientIp, requestId]);
         return true;
       },
     });
@@ -427,6 +429,35 @@ describe("handleTradeInquiry", () => {
     assert.strictEqual(result.status, 429);
     assert.match(result.body.error ?? "", /Too many requests/);
     assert.deepStrictEqual(calls, ["isRateLimited"]);
+    assert.deepStrictEqual(seen, [["203.0.113.10", "req-1"]]);
+  });
+
+  it("fails closed with 503 and does not submit when the limiter is unavailable", async () => {
+    const { deps, calls } = routeDeps({
+      isRateLimited: async () => {
+        calls.push("isRateLimited");
+        throw new Error("UNAVAILABLE");
+      },
+    });
+    const result = await handleTradeInquiry(body, context, deps);
+    assert.strictEqual(result.status, 503);
+    assert.strictEqual(result.body.ok, false);
+    assert.match(result.body.error ?? "", /try again/);
+    assert.doesNotMatch(result.body.error ?? "", /UNAVAILABLE/);
+    assert.deepStrictEqual(calls, ["isRateLimited"]);
+  });
+
+  it("awaits the limiter before submitting", async () => {
+    const { deps, calls } = routeDeps({
+      isRateLimited: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        calls.push("isRateLimited");
+        return false;
+      },
+    });
+    const result = await handleTradeInquiry(body, context, deps);
+    assert.strictEqual(result.status, 200);
+    assert.deepStrictEqual(calls, ["isRateLimited", "submit"]);
   });
 
   it("maps a failed submission to a generic 500", async () => {
@@ -476,7 +507,9 @@ describe("trade-inquiry route wiring", () => {
   it("delegates to handleTradeInquiry with the real submitter and rate limiter", () => {
     assert.ok(route.includes("handleTradeInquiry("));
     assert.ok(route.includes("submit: submitTradeInquiry"));
-    assert.ok(route.includes("isRateLimited"));
+    assert.ok(route.includes("isRateLimited: isTradeInquiryRateLimited"));
+    // The per-instance in-memory limiter must not come back.
+    assert.ok(!route.includes("new Map"));
   });
 
   it("returns the pipeline result verbatim as the JSON response", () => {
