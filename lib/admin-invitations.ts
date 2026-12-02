@@ -126,10 +126,11 @@ export async function commitInvitationAcceptance(
   const userRef = db.collection("adminUsers").doc(input.uid);
 
   return db.runTransaction(async (tx) => {
-    // Evaluated per attempt so a retried transaction re-checks expiry.
-    const nowMillis = Date.now();
     const invitationSnap = await tx.get(invitationRef);
     const userSnap = await tx.get(userRef);
+    // Taken after the reads, per attempt, so expiry is checked against the
+    // time the transaction actually commits from (including retries).
+    const nowMillis = Date.now();
     if (!invitationSnap.exists) {
       return {
         ok: false as const,
