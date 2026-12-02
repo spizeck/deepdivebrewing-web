@@ -1,3 +1,5 @@
+import { ADMIN_INVITATION_TTL_DAYS } from "@/lib/admin-invitation-policy";
+
 export interface AdminInvitationEmail {
   to: string;
   from: string;
@@ -36,7 +38,7 @@ export function buildAdminInvitationEmail(options: {
         <a href="${safeAdminUrl}" style="display: inline-block; padding: 12px 24px; background-color: #1a1a1a; color: #ffffff; text-decoration: none; border-radius: 6px; font-weight: 600;">Go to admin dashboard</a>
       </p>
       <p>Sign in with the exact Google account you were invited with: <strong>${safeTo}</strong></p>
-      <p style="color: #737373; font-size: 14px;">Your access will not be granted until you accept this invitation by signing in at the admin dashboard. Do not share this link.</p>
+      <p style="color: #737373; font-size: 14px;">Your access will not be granted until you accept this invitation by signing in at the admin dashboard. This invitation expires in ${ADMIN_INVITATION_TTL_DAYS} days. Do not share this link.</p>
     </div>
   `.trim();
 
@@ -48,7 +50,7 @@ Go to the admin dashboard: ${adminUrl}
 
 Sign in with the exact Google account you were invited with: ${to}
 
-Your access will not be granted until you accept this invitation by signing in at the admin dashboard. Do not share this link.
+Your access will not be granted until you accept this invitation by signing in at the admin dashboard. This invitation expires in ${ADMIN_INVITATION_TTL_DAYS} days. Do not share this link.
 `.trim();
 
   return {

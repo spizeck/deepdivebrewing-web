@@ -67,6 +67,8 @@ export async function GET(req: NextRequest) {
       ok: true,
       isAdmin: false,
       isBootstrapEmail,
+      // An expired invitation is still surfaced so acceptance can explain
+      // that it expired; the accept route rejects it.
       pendingInvitation: pendingInvitation
         ? { id: pendingInvitation.id, email: pendingInvitation.email, role: pendingInvitation.role }
         : null,

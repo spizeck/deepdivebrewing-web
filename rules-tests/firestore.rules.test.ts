@@ -278,6 +278,30 @@ describe("superadmin collections", () => {
       setDoc(doc(adminDb, "adminUsers", "other"), { uid: "other", role: "admin" })
     );
 
+    // Invitation lifecycle state (status, expiresAt) is superadmin/server
+    // only: an admin cannot revive a cancelled or expired invitation.
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "adminInvitations", "inv-cancelled"), {
+        email: "x@example.com",
+        status: "cancelled",
+        expiresAt: new Date(0),
+      });
+    });
+    await assertFails(getDoc(doc(adminDb, "adminInvitations", "inv-cancelled")));
+    await assertFails(
+      updateDoc(doc(adminDb, "adminInvitations", "inv-cancelled"), {
+        status: "pending",
+        expiresAt: new Date(Date.now() + 86_400_000),
+      })
+    );
+    await assertFails(
+      setDoc(doc(adminDb, "adminInvitations", "inv-new"), {
+        email: "admin1@example.com",
+        role: "superadmin",
+        status: "pending",
+      })
+    );
+
     // Stale superadmin claim whose record now says "admin".
     const staleDb = adminContext("demoted", "superadmin").firestore();
     await assertFails(getDoc(doc(staleDb, "adminUsers", "admin1")));

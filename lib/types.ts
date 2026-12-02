@@ -72,6 +72,10 @@ export interface AdminInvitationView {
   status: "pending" | "accepted" | "cancelled";
   invitedBy: string;
   createdAt: string;
+  // Effective expiry (legacy invitations fall back to createdAt + TTL);
+  // absent only when the stored timestamps are unreadable, which is
+  // treated as expired.
+  expiresAt?: string;
   acceptedAt?: string;
   acceptedBy?: string;
   emailStatus?: "pending" | "sent" | "failed";

@@ -28,8 +28,13 @@ export interface AdminInvitation {
   status: "pending" | "accepted" | "cancelled";
   invitedBy: string;
   createdAt: Timestamp;
+  // Absent on invitations created before expiry existed; those expire at
+  // createdAt + ADMIN_INVITATION_TTL_MS (see getInvitationExpiryMillis).
+  expiresAt?: Timestamp;
   acceptedAt?: Timestamp;
   acceptedBy?: string;
+  cancelledAt?: Timestamp;
+  cancelledBy?: string;
   emailStatus?: "pending" | "sent" | "failed";
   lastEmailAttemptAt?: Timestamp;
   messageId?: string;

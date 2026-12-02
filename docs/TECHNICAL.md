@@ -122,7 +122,7 @@ client SDK writes (content management) or through Admin-SDK-backed API routes
 | --- | --- |
 | `app/` | App Router routes. Root `layout.tsx` (header/footer shell, SEO defaults, favicon metadata pointing at `public/`, analytics wiring), `globals.css` (Tailwind v4 theme tokens), `robots.ts`, `sitemap.ts`, `page.tsx` (home). |
 | `app/(pages)/` | Route group for all content pages — `about` (MDX), `admin`, `beers` (+`[slug]`), `contact`, `privacy`, `terms`, `trade` (+ `login`/`order`/`orders` "coming soon" placeholders), `where-to-buy` — sharing the floating `SiteNav` pill layout. Pages are `.tsx`; `about` is authored as `page.mdx` — see §4. |
-| `app/api/` | Server API routes: `admin/bootstrap`, `admin/invitations/accept`, `admin/invitations/[id]/resend`, `admin/me`, `admin/rebuild`, `admin/users` (GET list + POST create-invitation), `admin/users/[uid]` (PATCH/DELETE), `admin/trade-leads` (GET list + POST create), `admin/trade-leads/[id]` (GET + PATCH), `admin/trade-leads/[id]/activities` (POST note), `admin/trade-leads/[id]/messages` (POST send email), `webhooks/resend` (POST — signature-verified provider events), and `trade-inquiry`. All are Admin-SDK-protected except `trade-inquiry` and `webhooks/resend` (which trusts the Resend webhook signature instead). |
+| `app/api/` | Server API routes: `admin/bootstrap`, `admin/invitations/accept`, `admin/invitations/[id]/resend`, `admin/invitations/[id]/cancel`, `admin/me`, `admin/rebuild`, `admin/users` (GET list + POST create-invitation), `admin/users/[uid]` (PATCH/DELETE), `admin/trade-leads` (GET list + POST create), `admin/trade-leads/[id]` (GET + PATCH), `admin/trade-leads/[id]/activities` (POST note), `admin/trade-leads/[id]/messages` (POST send email), `webhooks/resend` (POST — signature-verified provider events), and `trade-inquiry`. All are Admin-SDK-protected except `trade-inquiry` and `webhooks/resend` (which trusts the Resend webhook signature instead). |
 | `components/` | App components: header/footer, home sections, cards, carousel/filter grid, analytics trackers, `admin-dashboard.tsx` (auth + data orchestration), `admin-workspace.tsx` (props-driven authenticated view shared with `/admin-fixture`), `admin-access.tsx`, `admin-fixture.tsx` (test-only data), `admin-trade-page.tsx`/`admin-trade-workspace.tsx`/`admin-trade-summary.tsx`/`admin-trade-fixture.tsx` (lead pipeline + test fixture), `trade-inquiry-form.tsx`, `mdx-layout.tsx`. |
 | `components/ui/` | shadcn/ui primitives (Radix-based) configured by `components.json`. |
 | `lib/` | Shared logic. Client-safe: `firebase.ts`, `beers.ts`, `venues.ts`, `analytics.ts`, `types.ts`, `utils.ts`, `email.ts`, `trade-leads-common.ts`, admin `*-common`/`admin-format.ts` helpers, `trade-leads-admin-common.ts`, `trade-leads-email-common.ts`, `phone.ts`. Server-only (`import "server-only"`): `firebase-admin.ts`, `admin-auth.ts`, `admin-users.ts`, `admin-invitations.ts`, `admin-invitation-email.ts`, `admin-invitation-resend-core.ts`, `admin-audit.ts`, `trade-leads.ts`, `trade-leads-admin.ts`, `trade-leads-email.ts`. Policy/serialization helpers shared by both: `admin-policy.ts`, `admin-serializers.ts`, `admin-invitation-policy.ts`, `admin-invitation-resend-policy.ts`, `admin-types.ts`. |
@@ -157,7 +157,7 @@ moving it into `lib/` or API routes without an explicit issue.
 | `/trade/login`, `/trade/order`, `/trade/orders` | `app/(pages)/trade/*/page.tsx` | Server (static) | none | Reserved "Coming soon" placeholders for a future trade portal. `noindex,nofollow` + robots.txt `Disallow`. |
 | `/privacy`, `/terms` | `app/(pages)/{privacy,terms}/page.tsx` | Server (static) | none | Legal text via `MdxLayout` + TSX content. |
 | `/admin` | `app/(pages)/admin/page.tsx` | Server wrapper (`robots: noindex`) rendering the client `AdminDashboard` | Auth state, `beers`, `venues`, `meta/siteRebuild`, Storage | Admin dashboard. Auth checks happen client-side; real enforcement is in rules + APIs. |
-| `/api/admin/*` | `app/api/admin/**` | Server (dynamic) | Admin SDK: Auth, Firestore | Bootstrap, `me`, users list/create-invitation, user patch/delete, invitation accept/resend, rebuild trigger. |
+| `/api/admin/*` | `app/api/admin/**` | Server (dynamic) | Admin SDK: Auth, Firestore | Bootstrap, `me`, users list/create-invitation, user patch/delete, invitation accept/resend/cancel, rebuild trigger. |
 | `/api/trade-inquiry` | `app/api/trade-inquiry/route.ts` | Server (dynamic) | Resend | Validates the form payload and emails it; see §11. |
 | `/sitemap.xml`, `/robots.txt` | `app/sitemap.ts`, `app/robots.ts` | Server (static — generated at build) | `beers` | SEO metadata routes; sitemap enumerates beer slugs at build time (empty without credentials — deterministic). robots.txt disallows `/admin`, `/admin-fixture`, `/carousel-fixture`, `/where-to-buy-fixture`, `/trade/*` placeholders, and `/api/`; see `docs/operations/seo.md`. Favicons are static files in `public/` referenced from `app/layout.tsx` metadata. |
 
@@ -293,7 +293,10 @@ in code are listed.
 - **Purpose:** pending/accepted/cancelled invitation records for admin access.
 - **Key fields (`AdminInvitation`/`AdminInvitationView`):** `email`
   (normalized), `role`, `status` (`"pending" | "accepted" | "cancelled"`),
-  `invitedBy`, `createdAt`, `acceptedAt`, `acceptedBy`, and Resend
+  `invitedBy`, `createdAt`, `expiresAt` (`createdAt` + 7 days, renewed on
+  resend; legacy docs without it are treated as expiring at `createdAt` +
+  7 days, and unreadable timestamps count as expired), `acceptedAt`,
+  `acceptedBy`, `cancelledAt`, `cancelledBy`, and Resend
   delivery-tracking fields (`emailStatus`: `"pending" | "sent" | "failed"`,
   `lastEmailAttemptAt`, `messageId`).
 - **Reads/writes:** in practice server-side only via Admin SDK
@@ -511,7 +514,9 @@ server-side.
    lists users + invitations). Validates/normalizes the email, rejects the
    protected `SUPER_ADMIN_EMAIL`, existing active `adminUsers`, existing
    pending invitations, and role conflicts. Creates a pending
-   `adminInvitations` doc, then sends the invite email.
+   `adminInvitations` doc with `expiresAt` = creation + 7 days
+   (`ADMIN_INVITATION_TTL_DAYS` in `lib/admin-invitation-policy.ts`), then
+   sends the invite email.
 2. **Email delivery** — `sendAdminInvitationEmail` (in
    `lib/admin-invitation-email.ts`) sends via `getResendClient()`
    (`lib/resend.ts`, `import "server-only"`), which lazily constructs and
@@ -526,20 +531,31 @@ server-side.
    succeeds but persisting status fails, the route returns a partial-success
    warning rather than failing the whole operation.
 4. **Acceptance** — `POST /api/admin/invitations/accept`. Requires a signed-in,
-   verified-email user. Finds the pending invitation by normalized email;
-   rejects protected email, disabled `adminUsers`, missing/expired invitations,
-   or role conflicts. A Firestore transaction creates the `adminUsers` doc and
-   marks the invitation `accepted`; then custom claims are set via Admin SDK.
-   If claim assignment fails, the code attempts to roll back the user record
-   and invitation status. An audit event is logged on success.
+   verified-email user. Finds the pending invitation by normalized email
+   (preferring an unexpired one if duplicates exist); `evaluateInvitationAcceptance`
+   rejects protected email, disabled `adminUsers`, missing, non-pending,
+   expired (410), or different-email invitations, and role conflicts.
+   `commitInvitationAcceptance` then re-reads the invitation and the caller's
+   `adminUsers` doc with `tx.get` and re-runs the same policy inside a Firestore
+   transaction, so a concurrent cancel/accept/expiry/record change aborts
+   (409/410) instead of being overwritten. The transaction creates the
+   `adminUsers` doc (skipped on the idempotent path, where an active record
+   with the invited role already exists) and marks the invitation
+   `accepted`; only then are custom claims set via Admin SDK. If claim
+   assignment fails, `revertInvitationAcceptance` rolls back the created
+   record and invitation status. An audit event is logged on success.
 5. **Resend** — `POST /api/admin/invitations/[id]/resend`. Enforces a cooldown
    (`ADMIN_INVITE_RESEND_COOLDOWN_MS`, default 60 s) against
    `lastEmailAttemptAt`; the resend attempt is *claimed inside a Firestore
    transaction* before calling Resend, so concurrent requests cannot both
-   bypass the cooldown. Delivery status is persisted as above.
-6. **Cancellation** — `cancelled` status exists in the model and a
-   `cancel_invitation` audit action is recorded by the users/invitations
-   endpoints.
+   bypass the cooldown. The same transaction renews `expiresAt` to now + 7
+   days, so resending is how a superadmin revives an expired invitation.
+   Delivery status is persisted as above.
+6. **Cancellation** — `POST /api/admin/invitations/[id]/cancel`
+   (`requireSuperAdminActor`). `cancelInvitation` transactionally moves a
+   pending invitation (expired or not) to `cancelled` with `cancelledAt`/
+   `cancelledBy`; missing (404) and non-pending (409) invitations are
+   rejected. A `cancel_invitation` audit event is logged on success.
 7. **Audit logging** — `logAdminAudit` records bootstrap, invitation
    create/resend/accept/cancel, admin update/revoke, and claims-refresh events.
    Audit writes are best-effort: a logging failure is captured

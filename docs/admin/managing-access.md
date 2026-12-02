@@ -88,8 +88,9 @@ record:
   record; gated by a verified Google email matching the server-only
   `SUPER_ADMIN_EMAIL` variable instead.
 - **Invitation acceptance** (`/api/admin/invitations/accept`) — creates
-  the invited user's record and sets claims; gated by a pending
-  invitation matching the verified sign-in email.
+  the invited user's record and sets claims; gated by a pending,
+  unexpired invitation matching the verified sign-in email, re-checked
+  inside the acceptance transaction.
 
 These are lifecycle-specific authorization flows, not bypasses — each has
 its own enforced gate.
@@ -125,6 +126,10 @@ The system creates a pending invitation. The invited person then:
 4. Signs out and signs back in.
 
 > Invitations match the normalized email address exactly. The invited account must use that exact email and it must be verified by Google.
+
+Invitations expire 7 days after they are created. An expired invitation stays in the **Pending invitations** list marked **Expired** and can no longer be accepted. **Resend email** sends a fresh email and restarts the 7-day window. Invitations created before expiry was introduced expire 7 days after their original creation date.
+
+To withdraw an invitation, click **Cancel** next to it in the **Pending invitations** list. A cancelled invitation can never be accepted, and the cancellation is recorded in the audit log. To re-invite the person later, create a new invitation.
 
 ## Editing an administrator
 

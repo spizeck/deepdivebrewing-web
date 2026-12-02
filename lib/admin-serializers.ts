@@ -1,5 +1,6 @@
 import type { AdminUserRecord, AdminInvitation } from "@/lib/admin-types";
 import { recordPermissions } from "@/lib/admin-permissions";
+import { getInvitationExpiryMillis } from "@/lib/admin-invitation-policy";
 import type { AdminUserView, AdminInvitationView } from "@/lib/types";
 
 interface TimestampLike {
@@ -56,6 +57,7 @@ export function serializeAdminInvitation(
     status: record.status,
     invitedBy: record.invitedBy,
     createdAt: toIsoString(record.createdAt) ?? "",
+    expiresAt: toIsoString(getInvitationExpiryMillis(record) ?? undefined),
     acceptedAt: toIsoString(record.acceptedAt),
     acceptedBy: record.acceptedBy,
     emailStatus: record.emailStatus,
