@@ -271,6 +271,9 @@ export function KnowledgeEditor({
   function update<K extends keyof DraftState>(key: K, value: DraftState[K]) {
     setDirty(true);
     publishRequestRef.current = null;
+    clearStoredPublishRequestId(
+      publishRequestStorageKey(slug ?? draftRef.current.slug)
+    );
     setDraft((prev) => {
       const next = { ...prev, [key]: value };
       // Auto-suggest the slug from the title while creating, until the author
