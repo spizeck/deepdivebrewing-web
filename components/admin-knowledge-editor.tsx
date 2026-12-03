@@ -39,9 +39,11 @@ import {
 } from "@/lib/knowledge-client";
 import {
   KNOWLEDGE_CATEGORIES,
+  KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN,
   KNOWLEDGE_DOCUMENT_TYPES,
   knowledgeCategoryLabel,
   knowledgeDocumentTypeLabel,
+  sameKnowledgeArticleInput,
   slugifyKnowledgeTitle,
   type KnowledgeArticleInput,
   type KnowledgeArticleView,
@@ -98,6 +100,63 @@ function toInput(draft: DraftState): KnowledgeArticleInput {
   };
 }
 
+interface StoredPublishRequest {
+  clientRequestId: string;
+  input: KnowledgeArticleInput;
+}
+
+function publishRequestStorageKey(slug: string): string {
+  return `knowledge-publish-request:${slug || "new"}`;
+}
+
+// Session storage lets a reload retry the exact same lost publish response
+// without reusing the id for different content. It is cleared on success and
+// never leaves the browser.
+function readStoredPublishRequestId(
+  key: string,
+  input: KnowledgeArticleInput
+): string | null {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return null;
+    const stored = JSON.parse(raw) as Partial<StoredPublishRequest>;
+    if (
+      typeof stored.clientRequestId === "string" &&
+      KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN.test(stored.clientRequestId) &&
+      stored.input &&
+      sameKnowledgeArticleInput(stored.input, input)
+    ) {
+      return stored.clientRequestId;
+    }
+  } catch {
+    // Storage can be unavailable in hardened/private browsing contexts.
+  }
+  return null;
+}
+
+function writeStoredPublishRequestId(
+  key: string,
+  clientRequestId: string,
+  input: KnowledgeArticleInput
+) {
+  try {
+    window.sessionStorage.setItem(
+      key,
+      JSON.stringify({ clientRequestId, input } satisfies StoredPublishRequest)
+    );
+  } catch {
+    // The in-memory ref still covers same-session double submissions.
+  }
+}
+
+function clearStoredPublishRequestId(key: string) {
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // Nothing else depends on storage cleanup succeeding.
+  }
+}
+
 export function AdminKnowledgeEditorPage({ slug }: { slug?: string }) {
   return (
     <AdminAuthGate
@@ -134,6 +193,7 @@ export function KnowledgeEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const slugTouchedRef = useRef(false);
   const publishRequestIdRef = useRef<string | null>(null);
+  const draftRef = useRef<DraftState>(EMPTY_DRAFT);
 
   const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
   const [savedArticle, setSavedArticle] = useState<KnowledgeArticleView | null>(
@@ -148,6 +208,10 @@ export function KnowledgeEditor({
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
 
   const isNew = !slug;
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   useEffect(() => {
     if (!slug) return;
@@ -331,10 +395,11 @@ export function KnowledgeEditor({
 
   async function saveArticle(): Promise<KnowledgeArticleView | null> {
     const input = toInput(draft);
+    const existingSlug = slug ?? savedArticle?.slug;
     try {
-      const article = isNew
-        ? await api.createArticle(input)
-        : await api.updateArticle(slug!, input);
+      const article = existingSlug
+        ? await api.updateArticle(existingSlug, input)
+        : await api.createArticle(input);
       setSavedArticle(article);
       setDirty(false);
       return article;
@@ -369,30 +434,59 @@ export function KnowledgeEditor({
   }
 
   async function handlePublish() {
+    const submittedInput = toInput(draft);
+    const requestKey = publishRequestStorageKey(slug ?? submittedInput.slug);
     if (!publishRequestIdRef.current) {
-      publishRequestIdRef.current = crypto.randomUUID();
+      publishRequestIdRef.current =
+        readStoredPublishRequestId(requestKey, submittedInput) ??
+        crypto.randomUUID();
     }
     const clientRequestId = publishRequestIdRef.current;
+    writeStoredPublishRequestId(requestKey, clientRequestId, submittedInput);
     setBusy("publish");
     setStatusMessage("");
     try {
-      const input = toInput(draft);
-      // New articles must exist before they can be published. Existing
-      // articles publish the submitted fields atomically — importantly this
-      // is not a save followed by a second publish mutation.
-      const saved = isNew ? await saveArticle() : savedArticle;
-      const targetSlug = isNew ? saved?.slug : slug;
-      if (!targetSlug) return;
+      // New articles must exist before they can be published. Once created,
+      // the draft is retained in savedArticle so a failed publish can be
+      // retried without trying to create the same slug again.
+      let targetSlug = slug ?? savedArticle?.slug;
+      if (!targetSlug) {
+        const saved = await saveArticle();
+        if (!saved) return;
+        targetSlug = saved.slug;
+      }
+
+      // Dirty forms atomically publish their submitted fields. Clean forms
+      // deliberately send null so the transaction snapshots the current
+      // stored article instead of overwriting a newer edit from another tab.
       const article = await api.publishArticle(
         targetSlug,
-        input,
+        dirty ? submittedInput : null,
         clientRequestId
       );
       setSavedArticle(article);
-      setDirty(false);
+      const changedDuringPublish = !sameKnowledgeArticleInput(
+        toInput(draftRef.current),
+        submittedInput
+      );
+      if (!changedDuringPublish) {
+        // The returned article can be newer than the submitted snapshot when
+        // a replayed request arrives after another editor's publish. Adopt
+        // the server's current content rather than leaving this tab stale.
+        setDraft(draftFromArticle(article));
+        setDirty(false);
+      } else {
+        // Controls are disabled while busy, but an already-started attachment
+        // insertion can still complete asynchronously. Never mark those
+        // unsubmitted edits as saved.
+        setDirty(true);
+      }
       publishRequestIdRef.current = null;
-      setStatusMessage(`Published as v${article.version}.`);
-      if (isNew) {
+      clearStoredPublishRequestId(requestKey);
+      setStatusMessage(
+        `Published as v${article.version}.${changedDuringPublish ? " Unsaved changes remain." : ""}`
+      );
+      if (isNew && !changedDuringPublish) {
         router.replace(`/admin/knowledge/${article.slug}/edit`);
       }
     } catch (error) {
@@ -569,6 +663,7 @@ export function KnowledgeEditor({
             required
             className={fieldClass}
             value={draft.title}
+            disabled={busy !== ""}
             onChange={(e) => update("title", e.target.value)}
           />
         </label>
@@ -581,7 +676,7 @@ export function KnowledgeEditor({
             required
             className={fieldClass}
             value={draft.slug}
-            disabled={!isNew}
+            disabled={!isNew || Boolean(savedArticle) || busy !== ""}
             onChange={(e) => {
               slugTouchedRef.current = true;
               update(
@@ -596,6 +691,7 @@ export function KnowledgeEditor({
           <select
             className={fieldClass}
             value={draft.category}
+            disabled={busy !== ""}
             onChange={(e) =>
               update("category", e.target.value as KnowledgeCategory)
             }
@@ -612,6 +708,7 @@ export function KnowledgeEditor({
           <select
             className={fieldClass}
             value={draft.documentType}
+            disabled={busy !== ""}
             onChange={(e) =>
               update("documentType", e.target.value as KnowledgeDocumentType)
             }
@@ -630,6 +727,7 @@ export function KnowledgeEditor({
         <input
           className={fieldClass}
           value={draft.summary}
+          disabled={busy !== ""}
           onChange={(e) => update("summary", e.target.value)}
           placeholder="One-line description shown in lists and under the title"
         />
@@ -642,6 +740,7 @@ export function KnowledgeEditor({
         <input
           className={fieldClass}
           value={draft.tagsCsv}
+          disabled={busy !== ""}
           onChange={(e) => update("tagsCsv", e.target.value)}
           placeholder="e.g. cip, fermenter, chemicals"
         />
@@ -684,6 +783,7 @@ export function KnowledgeEditor({
                   type="button"
                   title={item.label}
                   aria-label={item.label}
+                  disabled={busy !== ""}
                   onClick={item.action}
                   className={cn(
                     "inline-flex h-9 w-9 items-center justify-center rounded-md text-ink/70 hover:bg-stone/40",
@@ -697,6 +797,7 @@ export function KnowledgeEditor({
                 type="button"
                 title="Upload image"
                 aria-label="Upload image"
+                disabled={busy !== ""}
                 onClick={() => fileInputRef.current?.click()}
                 className={cn(
                   "inline-flex h-9 w-9 items-center justify-center rounded-md text-ink/70 hover:bg-stone/40",
@@ -709,6 +810,7 @@ export function KnowledgeEditor({
                 type="button"
                 title="Attachments"
                 aria-label="Attachments"
+                disabled={busy !== ""}
                 onClick={() => {
                   if (!draft.slug) {
                     setStatusMessage(
@@ -759,6 +861,7 @@ export function KnowledgeEditor({
               ref={textareaRef}
               className="min-h-[60vh] w-full resize-y rounded-b-lg bg-paper p-4 font-mono text-sm leading-6 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ocean/50"
               value={draft.bodyMarkdown}
+              disabled={busy !== ""}
               onChange={(e) => update("bodyMarkdown", e.target.value)}
               placeholder={
                 "## Purpose\n\nWhat this procedure covers.\n\n:::warning Safety\nRequired PPE before starting.\n:::\n\n## Steps\n\n1. First step\n2. Second step\n"

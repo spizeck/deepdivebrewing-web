@@ -22,15 +22,16 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   const idToken = getBearerToken(req);
   if (!idToken) return unauthorizedResponse();
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequestResponse("Invalid JSON body.");
-  }
-
   try {
     const actor = await requireAdminActor(idToken);
+
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return badRequestResponse("Invalid JSON body.");
+    }
+
     const { id } = await params;
     const parsed = parseKnowledgePublishBody(body);
     if (!parsed.ok) return badRequestResponse(parsed.error);

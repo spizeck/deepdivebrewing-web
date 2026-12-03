@@ -287,6 +287,65 @@ describe("knowledge publish revisions", () => {
     );
   });
 
+  it("clean publish-current operations snapshot the stored content", async () => {
+    const {
+      createKnowledgeArticle,
+      publishKnowledgeArticle,
+      updateKnowledgeArticle,
+    } = await admin();
+    const original = input("lautering-test");
+    await createKnowledgeArticle(original, actor);
+    await publishKnowledgeArticle(
+      "lautering-test",
+      original,
+      actor,
+      "11111111-1111-4111-8111-111111111111"
+    );
+    const revised = {
+      ...original,
+      bodyMarkdown: "## Procedure\n\nSaved elsewhere.\n",
+    };
+    await updateKnowledgeArticle("lautering-test", revised, actor);
+
+    const article = await publishKnowledgeArticle(
+      "lautering-test",
+      null,
+      actor,
+      "66666666-6666-4666-8666-666666666666"
+    );
+
+    assert.strictEqual(article.version, 3);
+    assert.strictEqual(article.bodyMarkdown, revised.bodyMarkdown);
+    assert.strictEqual(
+      (versionData("lautering-test", "v003").snapshot as KnowledgeArticleInput)
+        .bodyMarkdown,
+      revised.bodyMarkdown
+    );
+  });
+
+  it("accepts a null-input replay of the same publish operation", async () => {
+    const { createKnowledgeArticle, publishKnowledgeArticle } = await admin();
+    const articleInput = input("lautering-test");
+    await createKnowledgeArticle(articleInput, actor);
+    const requestId = "77777777-7777-4777-8777-777777777777";
+    await publishKnowledgeArticle(
+      "lautering-test",
+      articleInput,
+      actor,
+      requestId
+    );
+
+    const replay = await publishKnowledgeArticle(
+      "lautering-test",
+      null,
+      actor,
+      requestId
+    );
+
+    assert.strictEqual(replay.version, 1);
+    assert.strictEqual(versionMap("lautering-test").size, 1);
+  });
+
   it("saving a draft does not create a published revision", async () => {
     const { createKnowledgeArticle, updateKnowledgeArticle } = await admin();
     const original = input("draft-test");

@@ -5,6 +5,7 @@ import {
 } from "@/lib/knowledge-client";
 import {
   knowledgeMarkdownReferencesAttachment,
+  sameKnowledgeArticleInput,
   searchKnowledgeArticles,
   toKnowledgeSummary,
   type KnowledgeArticleInput,
@@ -175,13 +176,6 @@ function fixtureSnapshot(article: KnowledgeArticleInput): KnowledgeArticleInput 
   };
 }
 
-function sameFixtureInput(
-  a: KnowledgeArticleInput,
-  b: KnowledgeArticleInput
-): boolean {
-  return JSON.stringify(fixtureSnapshot(a)) === JSON.stringify(fixtureSnapshot(b));
-}
-
 function initialFixtureVersions(
   article: KnowledgeArticleView
 ): FixtureVersion[] {
@@ -299,10 +293,11 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
       const index = articles.findIndex((a) => a.slug === slug);
       if (index === -1) throw new Error("Article not found.");
       const current = articles[index];
+      const publishInput = input ?? fixtureSnapshot(current);
       const list = versions.get(slug) ?? [];
       const replay = list.find((v) => v.clientRequestId === clientRequestId);
       if (replay) {
-        if (!sameFixtureInput(replay.snapshot, input)) {
+        if (input && !sameKnowledgeArticleInput(replay.snapshot, input)) {
           throw new KnowledgeApiError(
             "This publish request id was already used with different article content. Start a new publish instead.",
             409
@@ -315,7 +310,7 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
       list.push({
         versionId: fixtureVersionId(version),
         version,
-        snapshot: fixtureSnapshot(input),
+        snapshot: fixtureSnapshot(publishInput),
         changedAt: timestamp,
         changedBy: actor,
         changeType: "publish",
@@ -324,7 +319,7 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
       versions.set(slug, list);
       const article: KnowledgeArticleView = {
         ...current,
-        ...input,
+        ...publishInput,
         status: "published",
         version,
         updatedAt: timestamp,
@@ -352,10 +347,14 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
       if (!found) throw new Error("Article not found.");
       return [...(versions.get(slug) ?? [])]
         .sort((a, b) => b.version - a.version)
-        .map(({ snapshot, ...meta }) => ({
-          ...meta,
-          snapshotTitle: snapshot.title,
-          snapshotSummary: snapshot.summary,
+        .map((version) => ({
+          versionId: version.versionId,
+          version: version.version,
+          snapshotTitle: version.snapshot.title,
+          snapshotSummary: version.snapshot.summary,
+          changedAt: version.changedAt,
+          changedBy: version.changedBy,
+          changeType: version.changeType,
         }));
     },
     getVersion: async (slug, versionId): Promise<KnowledgeVersionView> => {
@@ -365,7 +364,14 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
         (v) => v.versionId === versionId
       );
       if (!version) throw new Error("Version not found.");
-      return version;
+      return {
+        versionId: version.versionId,
+        version: version.version,
+        snapshot: fixtureSnapshot(version.snapshot),
+        changedAt: version.changedAt,
+        changedBy: version.changedBy,
+        changeType: version.changeType,
+      };
     },
     restoreVersion: async (slug, versionId) => {
       const index = articles.findIndex((a) => a.slug === slug);

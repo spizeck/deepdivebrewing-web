@@ -194,6 +194,21 @@ test("save-and-publish increments the fixture article by exactly one version", a
   ).toBeVisible();
 });
 
+test("clean publish snapshots the stored article exactly once", async ({
+  page,
+}) => {
+  await page.goto(`${FIXTURE}?view=edit`);
+  await waitForAnimations(page);
+
+  await page.getByRole("button", { name: "Save & publish" }).click();
+
+  // No fields were edited, so the client sends the publish-current form of
+  // the operation rather than a stale copy of the article fields.
+  await expect(
+    page.getByRole("status").filter({ hasText: "Published as v3." })
+  ).toBeVisible();
+});
+
 test("editor attachment picker lists, inserts, and deletes fixture files", async ({
   page,
 }) => {

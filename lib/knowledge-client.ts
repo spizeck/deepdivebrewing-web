@@ -41,7 +41,7 @@ export interface KnowledgeApi {
   ) => Promise<KnowledgeArticleView>;
   publishArticle: (
     slug: string,
-    input: KnowledgeArticleInput,
+    input: KnowledgeArticleInput | null,
     clientRequestId: string
   ) => Promise<KnowledgeArticleView>;
   archiveArticle: (slug: string) => Promise<KnowledgeArticleView>;

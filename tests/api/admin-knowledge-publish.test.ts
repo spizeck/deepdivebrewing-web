@@ -25,7 +25,7 @@ mock.module("@/lib/admin-auth", {
 
 const publishCalls: {
   slug: string;
-  input: KnowledgeArticleInput;
+  input: KnowledgeArticleInput | null;
   actor: KnowledgeActorRef;
   clientRequestId: string;
 }[] = [];
@@ -55,7 +55,7 @@ mock.module("@/lib/knowledge-admin", {
     knowledgeActorOf: () => ({ uid: "admin-1", name: "Admin One" }),
     publishKnowledgeArticle: async (
       slug: string,
-      input: KnowledgeArticleInput,
+      input: KnowledgeArticleInput | null,
       actor: KnowledgeActorRef,
       clientRequestId: string
     ) => {
@@ -172,5 +172,21 @@ describe("POST /api/admin/knowledge/[id]/publish", () => {
       uid: "admin-1",
       name: "Admin One",
     });
+  });
+
+  it("accepts a null input for clean publish-current operations", async () => {
+    const { POST } = await import(
+      "@/app/api/admin/knowledge/[id]/publish/route"
+    );
+    const clientRequestId = "66666666-6666-4666-8666-666666666666";
+    const res = await POST(
+      req(JSON.stringify({ input: null, clientRequestId })),
+      params()
+    );
+
+    assert.strictEqual(res.status, 200);
+    assert.strictEqual(publishCalls.length, 1);
+    assert.strictEqual(publishCalls[0].input, null);
+    assert.strictEqual(publishCalls[0].clientRequestId, clientRequestId);
   });
 });

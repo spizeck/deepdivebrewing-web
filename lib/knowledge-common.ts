@@ -294,6 +294,22 @@ export function normalizeTags(tags: unknown): string[] {
   return [...seen].slice(0, TAGS_MAX);
 }
 
+export function sameKnowledgeArticleInput(
+  a: KnowledgeArticleInput,
+  b: KnowledgeArticleInput
+): boolean {
+  return (
+    a.title === b.title &&
+    a.slug === b.slug &&
+    a.summary === b.summary &&
+    a.category === b.category &&
+    a.documentType === b.documentType &&
+    a.bodyMarkdown === b.bodyMarkdown &&
+    a.tags.length === b.tags.length &&
+    a.tags.every((tag, index) => tag === b.tags[index])
+  );
+}
+
 export type KnowledgeValidation =
   | { ok: true; input: KnowledgeArticleInput }
   | { ok: false; error: string };
@@ -370,14 +386,15 @@ export function parseKnowledgeInput(body: unknown): KnowledgeValidation {
 export type KnowledgePublishValidation =
   | {
       ok: true;
-      input: KnowledgeArticleInput;
+      input: KnowledgeArticleInput | null;
       clientRequestId: string;
     }
   | { ok: false; error: string };
 
-// Publish is intentionally a complete article mutation, not a bare state
-// flip: the editor sends the exact content being published plus one idempotency
-// id, allowing the server to commit both in a single revision transaction.
+// Publish carries one idempotency id plus either the exact edited content to
+// commit atomically, or null for a clean editor publishing the stored content.
+// Keeping clean publishes server-mediated avoids overwriting newer edits from
+// another tab with a stale, untouched form.
 export function parseKnowledgePublishBody(
   body: unknown
 ): KnowledgePublishValidation {
@@ -388,7 +405,14 @@ export function parseKnowledgePublishBody(
   const clientRequestId =
     typeof raw.clientRequestId === "string" ? raw.clientRequestId.trim() : "";
   if (!KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN.test(clientRequestId)) {
-    return { ok: false, error: "Missing or invalid publish request id." };
+    return {
+      ok: false,
+      error:
+        "Missing or invalid publish request id. Reload the editor before publishing.",
+    };
+  }
+  if (raw.input === null) {
+    return { ok: true, input: null, clientRequestId };
   }
   const parsed = parseKnowledgeInput(raw.input);
   if (!parsed.ok) return parsed;
