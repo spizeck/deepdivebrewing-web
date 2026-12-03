@@ -112,26 +112,34 @@ function publishRequestStorageKey(slug: string): string {
 // Session storage lets a reload retry the exact same lost publish response
 // without reusing the id for different content. It is cleared on success and
 // never leaves the browser.
-function readStoredPublishRequestId(
+function readStoredPublishRequest(
   key: string,
-  input: KnowledgeArticleInput | null
-): string | null {
+  submittedInput: KnowledgeArticleInput,
+  publishInput: KnowledgeArticleInput | null
+): StoredPublishRequest | null {
   try {
     const raw = window.sessionStorage.getItem(key);
     if (!raw) return null;
     const stored = JSON.parse(raw) as Partial<StoredPublishRequest>;
-    const inputMatches =
-      stored.input === null
-        ? input === null
-        : stored.input !== undefined &&
-          input !== null &&
-          sameKnowledgeArticleInput(stored.input, input);
     if (
-      typeof stored.clientRequestId === "string" &&
-      KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN.test(stored.clientRequestId) &&
-      inputMatches
+      typeof stored.clientRequestId !== "string" ||
+      !KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN.test(stored.clientRequestId)
     ) {
-      return stored.clientRequestId;
+      return null;
+    }
+    if (stored.input === null) {
+      return publishInput === null
+        ? { clientRequestId: stored.clientRequestId, input: null }
+        : null;
+    }
+    if (
+      stored.input &&
+      sameKnowledgeArticleInput(stored.input, submittedInput)
+    ) {
+      return {
+        clientRequestId: stored.clientRequestId,
+        input: stored.input,
+      };
     }
   } catch {
     // Storage can be unavailable in hardened/private browsing contexts.
@@ -197,7 +205,7 @@ export function KnowledgeEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const slugTouchedRef = useRef(false);
-  const publishRequestIdRef = useRef<string | null>(null);
+  const publishRequestRef = useRef<StoredPublishRequest | null>(null);
   const publishInFlightRef = useRef(false);
   const saveInFlightRef = useRef(false);
   const draftRef = useRef<DraftState>(EMPTY_DRAFT);
@@ -262,7 +270,7 @@ export function KnowledgeEditor({
 
   function update<K extends keyof DraftState>(key: K, value: DraftState[K]) {
     setDirty(true);
-    publishRequestIdRef.current = null;
+    publishRequestRef.current = null;
     setDraft((prev) => {
       const next = { ...prev, [key]: value };
       // Auto-suggest the slug from the title while creating, until the author
@@ -450,13 +458,21 @@ export function KnowledgeEditor({
     publishInFlightRef.current = true;
     const submittedInput = toInput(draft);
     const requestKey = publishRequestStorageKey(slug ?? submittedInput.slug);
-    const publishInput = dirty ? submittedInput : null;
-    if (!publishRequestIdRef.current) {
-      publishRequestIdRef.current =
-        readStoredPublishRequestId(requestKey, publishInput) ??
-        crypto.randomUUID();
+    const currentPublishInput = dirty ? submittedInput : null;
+    if (!publishRequestRef.current) {
+      publishRequestRef.current =
+        readStoredPublishRequest(
+          requestKey,
+          submittedInput,
+          currentPublishInput
+        ) ?? {
+          clientRequestId: crypto.randomUUID(),
+          input: currentPublishInput,
+        };
     }
-    const clientRequestId = publishRequestIdRef.current;
+    const publishRequest = publishRequestRef.current;
+    const clientRequestId = publishRequest.clientRequestId;
+    const publishInput = publishRequest.input;
     writeStoredPublishRequestId(requestKey, clientRequestId, publishInput);
     setBusy("publish");
     setStatusMessage("");
@@ -496,7 +512,7 @@ export function KnowledgeEditor({
         // unsubmitted edits as saved.
         setDirty(true);
       }
-      publishRequestIdRef.current = null;
+      publishRequestRef.current = null;
       clearStoredPublishRequestId(requestKey);
       setStatusMessage(
         `Published as v${article.version}.${changedDuringPublish ? " Unsaved changes remain." : ""}`
