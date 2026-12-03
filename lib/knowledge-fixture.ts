@@ -222,6 +222,13 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
     },
   ];
 
+  // Mirror the server's corpus-wide reference scan: current article bodies
+  // plus every immutable version snapshot can still render a kb: link.
+  const referenceBodies = () => [
+    ...articles.map((a) => a.bodyMarkdown),
+    ...[...versions.values()].flat().map((v) => v.snapshot.bodyMarkdown),
+  ];
+
   return {
     listArticles: async () => articles.map(toKnowledgeSummary),
     searchArticles: async (queryText) =>
@@ -414,10 +421,9 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
       throw new Error("Uploads are disabled in the fixture.");
     },
     listAttachments: async (slug) => {
-      // Corpus-wide like the server: a `kb:` link in any article's body can
-      // point at another article's prefix, so every body counts as a
-      // reference source.
-      const bodies = articles.map((a) => a.bodyMarkdown);
+      // Corpus-wide like the server: a `kb:` link in any current body or
+      // saved version can point at another article's prefix.
+      const bodies = referenceBodies();
       return attachments
         .filter((a) => a.slug === slug)
         .map((a) => ({
@@ -437,7 +443,7 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
       if (index === -1) {
         throw new KnowledgeApiError("Attachment not found.", 404);
       }
-      const bodies = articles.map((a) => a.bodyMarkdown);
+      const bodies = referenceBodies();
       if (
         bodies.some((body) =>
           knowledgeMarkdownReferencesAttachment(body, slug, name)
