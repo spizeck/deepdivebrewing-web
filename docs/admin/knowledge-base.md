@@ -96,8 +96,10 @@ delete later.
 - **Save draft** — stores edits without publishing (for drafts). Saving a
   *published* article republishes it and records a new revision, so the live
   content is always covered by version history.
-- **Publish** — promotes a draft or archived article; bumps the version and
-  snapshots the content.
+- **Publish** — saves the current fields and promotes a draft or archived
+  article in one operation; it bumps the version and snapshots the content.
+  Retrying the same publish submission (for example after a network failure
+  or an accidental double-click) does not create a second revision.
 - **Archive** — removes the article from the main lists without deleting it.
   Publishing an archived article restores it.
 - **History** (`/admin/knowledge/<slug>/history`) — lists every published

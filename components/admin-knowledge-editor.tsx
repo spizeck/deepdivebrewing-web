@@ -133,6 +133,7 @@ export function KnowledgeEditor({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const slugTouchedRef = useRef(false);
+  const publishRequestIdRef = useRef<string | null>(null);
 
   const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
   const [savedArticle, setSavedArticle] = useState<KnowledgeArticleView | null>(
@@ -190,6 +191,7 @@ export function KnowledgeEditor({
 
   function update<K extends keyof DraftState>(key: K, value: DraftState[K]) {
     setDirty(true);
+    publishRequestIdRef.current = null;
     setDraft((prev) => {
       const next = { ...prev, [key]: value };
       // Auto-suggest the slug from the title while creating, until the author
@@ -367,14 +369,28 @@ export function KnowledgeEditor({
   }
 
   async function handlePublish() {
+    if (!publishRequestIdRef.current) {
+      publishRequestIdRef.current = crypto.randomUUID();
+    }
+    const clientRequestId = publishRequestIdRef.current;
     setBusy("publish");
     setStatusMessage("");
     try {
-      const saved = dirty || isNew ? await saveArticle() : savedArticle;
-      if (!saved) return;
-      const article = await api.publishArticle(saved.slug);
+      const input = toInput(draft);
+      // New articles must exist before they can be published. Existing
+      // articles publish the submitted fields atomically — importantly this
+      // is not a save followed by a second publish mutation.
+      const saved = isNew ? await saveArticle() : savedArticle;
+      const targetSlug = isNew ? saved?.slug : slug;
+      if (!targetSlug) return;
+      const article = await api.publishArticle(
+        targetSlug,
+        input,
+        clientRequestId
+      );
       setSavedArticle(article);
       setDirty(false);
+      publishRequestIdRef.current = null;
       setStatusMessage(`Published as v${article.version}.`);
       if (isNew) {
         router.replace(`/admin/knowledge/${article.slug}/edit`);

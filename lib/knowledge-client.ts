@@ -39,7 +39,11 @@ export interface KnowledgeApi {
     slug: string,
     input: KnowledgeArticleInput
   ) => Promise<KnowledgeArticleView>;
-  publishArticle: (slug: string) => Promise<KnowledgeArticleView>;
+  publishArticle: (
+    slug: string,
+    input: KnowledgeArticleInput,
+    clientRequestId: string
+  ) => Promise<KnowledgeArticleView>;
   archiveArticle: (slug: string) => Promise<KnowledgeArticleView>;
   listVersions: (slug: string) => Promise<KnowledgeVersionListItem[]>;
   getVersion: (
@@ -137,11 +141,14 @@ export function createKnowledgeApi(user: KnowledgeApiUser): KnowledgeApi {
       );
       return data.article;
     },
-    publishArticle: async (slug) => {
+    publishArticle: async (slug, input, clientRequestId) => {
       const data = await request<{ article: KnowledgeArticleView }>(
         user,
         `/api/admin/knowledge/${encodeURIComponent(slug)}/publish`,
-        { method: "POST" }
+        {
+          method: "POST",
+          body: JSON.stringify({ input, clientRequestId }),
+        }
       );
       return data.article;
     },

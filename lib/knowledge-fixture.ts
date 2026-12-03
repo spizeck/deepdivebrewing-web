@@ -9,7 +9,6 @@ import {
   toKnowledgeSummary,
   type KnowledgeArticleInput,
   type KnowledgeArticleView,
-  type KnowledgeArticleView as View,
   type KnowledgeVersionView,
 } from "@/lib/knowledge-common";
 
@@ -158,6 +157,44 @@ export function buildFixtureVersions(
   });
 }
 
+type FixtureVersion = KnowledgeVersionView & { clientRequestId?: string };
+
+function fixtureVersionId(version: number): string {
+  return `v${String(version).padStart(3, "0")}`;
+}
+
+function fixtureSnapshot(article: KnowledgeArticleInput): KnowledgeArticleInput {
+  return {
+    title: article.title,
+    slug: article.slug,
+    summary: article.summary,
+    category: article.category,
+    documentType: article.documentType,
+    tags: [...article.tags],
+    bodyMarkdown: article.bodyMarkdown,
+  };
+}
+
+function sameFixtureInput(
+  a: KnowledgeArticleInput,
+  b: KnowledgeArticleInput
+): boolean {
+  return JSON.stringify(fixtureSnapshot(a)) === JSON.stringify(fixtureSnapshot(b));
+}
+
+function initialFixtureVersions(
+  article: KnowledgeArticleView
+): FixtureVersion[] {
+  return buildFixtureVersions(article).map((meta) => ({
+    versionId: meta.versionId,
+    version: meta.version,
+    snapshot: fixtureSnapshot(article),
+    changedAt: meta.changedAt,
+    changedBy: meta.changedBy,
+    changeType: meta.changeType,
+  }));
+}
+
 interface FixtureAttachment {
   slug: string;
   name: string;
@@ -168,6 +205,9 @@ interface FixtureAttachment {
 
 export function createFixtureKnowledgeApi(): KnowledgeApi {
   const articles = buildFixtureArticles();
+  const versions = new Map<string, FixtureVersion[]>(
+    articles.map((article) => [article.slug, initialFixtureVersions(article)])
+  );
   // In-memory stand-ins for objects under knowledge/<slug>/. No Markdown in
   // the fixtures references them, so `referenced` is false until a test types
   // a kb: link into the draft — the same check the server performs.
@@ -197,49 +237,172 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
       if (!found) throw new Error("Article not found.");
       return found;
     },
-    createArticle: async () => {
-      throw new Error("Fixture is read-only.");
+    createArticle: async (input) => {
+      if (articles.some((a) => a.slug === input.slug)) {
+        throw new KnowledgeApiError(
+          `An article with slug "${input.slug}" already exists.`,
+          409
+        );
+      }
+      const timestamp = new Date().toISOString();
+      const article: KnowledgeArticleView = {
+        ...input,
+        status: "draft",
+        version: 0,
+        createdAt: timestamp,
+        createdBy: actor,
+        updatedAt: timestamp,
+        updatedBy: actor,
+        publishedAt: null,
+        publishedBy: null,
+        lastReviewedAt: null,
+        ownerRole: "",
+      };
+      articles.push(article);
+      versions.set(article.slug, []);
+      return article;
     },
-    updateArticle: async () => {
-      throw new Error("Fixture is read-only.");
+    updateArticle: async (slug, input) => {
+      const index = articles.findIndex((a) => a.slug === slug);
+      if (index === -1) throw new Error("Article not found.");
+      const current = articles[index];
+      const timestamp = new Date().toISOString();
+      let version = current.version;
+      let publishedAt = current.publishedAt;
+      let publishedBy = current.publishedBy;
+      if (current.status === "published") {
+        version += 1;
+        publishedAt = timestamp;
+        publishedBy = actor;
+        versions.get(slug)?.push({
+          versionId: fixtureVersionId(version),
+          version,
+          snapshot: fixtureSnapshot(input),
+          changedAt: timestamp,
+          changedBy: actor,
+          changeType: "publish",
+        });
+      }
+      const article: KnowledgeArticleView = {
+        ...current,
+        ...input,
+        version,
+        updatedAt: timestamp,
+        updatedBy: actor,
+        publishedAt,
+        publishedBy,
+      };
+      articles[index] = article;
+      return article;
     },
-    publishArticle: async () => {
-      throw new Error("Fixture is read-only.");
+    publishArticle: async (slug, input, clientRequestId) => {
+      const index = articles.findIndex((a) => a.slug === slug);
+      if (index === -1) throw new Error("Article not found.");
+      const current = articles[index];
+      const list = versions.get(slug) ?? [];
+      const replay = list.find((v) => v.clientRequestId === clientRequestId);
+      if (replay) {
+        if (!sameFixtureInput(replay.snapshot, input)) {
+          throw new KnowledgeApiError(
+            "This publish request id was already used with different article content. Start a new publish instead.",
+            409
+          );
+        }
+        return current;
+      }
+      const version = current.version + 1;
+      const timestamp = new Date().toISOString();
+      list.push({
+        versionId: fixtureVersionId(version),
+        version,
+        snapshot: fixtureSnapshot(input),
+        changedAt: timestamp,
+        changedBy: actor,
+        changeType: "publish",
+        clientRequestId,
+      });
+      versions.set(slug, list);
+      const article: KnowledgeArticleView = {
+        ...current,
+        ...input,
+        status: "published",
+        version,
+        updatedAt: timestamp,
+        updatedBy: actor,
+        publishedAt: timestamp,
+        publishedBy: actor,
+      };
+      articles[index] = article;
+      return article;
     },
-    archiveArticle: async () => {
-      throw new Error("Fixture is read-only.");
+    archiveArticle: async (slug) => {
+      const index = articles.findIndex((a) => a.slug === slug);
+      if (index === -1) throw new Error("Article not found.");
+      const article: KnowledgeArticleView = {
+        ...articles[index],
+        status: "archived",
+        updatedAt: new Date().toISOString(),
+        updatedBy: actor,
+      };
+      articles[index] = article;
+      return article;
     },
     listVersions: async (slug) => {
       const found = articles.find((a) => a.slug === slug);
       if (!found) throw new Error("Article not found.");
-      return buildFixtureVersions(found);
+      return [...(versions.get(slug) ?? [])]
+        .sort((a, b) => b.version - a.version)
+        .map(({ snapshot, ...meta }) => ({
+          ...meta,
+          snapshotTitle: snapshot.title,
+          snapshotSummary: snapshot.summary,
+        }));
     },
     getVersion: async (slug, versionId): Promise<KnowledgeVersionView> => {
       const found = articles.find((a) => a.slug === slug);
       if (!found) throw new Error("Article not found.");
-      const list = buildFixtureVersions(found);
-      const meta = list.find((v) => v.versionId === versionId);
-      if (!meta) throw new Error("Version not found.");
-      const view: View = found;
-      return {
-        versionId: meta.versionId,
-        version: meta.version,
-        snapshot: {
-          title: view.title,
-          slug: view.slug,
-          summary: view.summary,
-          category: view.category,
-          documentType: view.documentType,
-          tags: view.tags,
-          bodyMarkdown: view.bodyMarkdown,
-        },
-        changedAt: meta.changedAt,
-        changedBy: meta.changedBy,
-        changeType: meta.changeType,
-      };
+      const version = (versions.get(slug) ?? []).find(
+        (v) => v.versionId === versionId
+      );
+      if (!version) throw new Error("Version not found.");
+      return version;
     },
-    restoreVersion: async () => {
-      throw new Error("Fixture is read-only.");
+    restoreVersion: async (slug, versionId) => {
+      const index = articles.findIndex((a) => a.slug === slug);
+      if (index === -1) throw new Error("Article not found.");
+      const current = articles[index];
+      const stored = (versions.get(slug) ?? []).find(
+        (v) => v.versionId === versionId
+      );
+      if (!stored) throw new Error("Version not found.");
+      const timestamp = new Date().toISOString();
+      let version = current.version;
+      let publishedAt = current.publishedAt;
+      let publishedBy = current.publishedBy;
+      if (current.status === "published") {
+        version += 1;
+        publishedAt = timestamp;
+        publishedBy = actor;
+        versions.get(slug)?.push({
+          versionId: fixtureVersionId(version),
+          version,
+          snapshot: fixtureSnapshot(stored.snapshot),
+          changedAt: timestamp,
+          changedBy: actor,
+          changeType: "restore",
+        });
+      }
+      const article: KnowledgeArticleView = {
+        ...current,
+        ...stored.snapshot,
+        version,
+        updatedAt: timestamp,
+        updatedBy: actor,
+        publishedAt,
+        publishedBy,
+      };
+      articles[index] = article;
+      return article;
     },
     uploadAttachment: async () => {
       throw new Error("Uploads are disabled in the fixture.");

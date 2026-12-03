@@ -213,6 +213,9 @@ export interface KnowledgeVersionDoc {
   changedAt: number;
   changedBy: KnowledgeActorRef;
   changeType: KnowledgeVersionChangeType;
+  // Idempotency handle for the client operation that created the revision.
+  // Internal metadata only — it is not part of the serialized revision view.
+  clientRequestId?: string;
 }
 
 export interface KnowledgeVersionView {
@@ -225,6 +228,11 @@ export interface KnowledgeVersionView {
 }
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// Browser-generated UUID identifying one logical publish operation. The
+// server stores it on the revision it creates, so a retry of that operation
+// can be recognized without creating a second revision.
+export const KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TITLE_MAX = 200;
 const SUMMARY_MAX = 500;
 const TAG_MAX = 40;
@@ -357,6 +365,34 @@ export function parseKnowledgeInput(body: unknown): KnowledgeValidation {
       bodyMarkdown,
     },
   };
+}
+
+export type KnowledgePublishValidation =
+  | {
+      ok: true;
+      input: KnowledgeArticleInput;
+      clientRequestId: string;
+    }
+  | { ok: false; error: string };
+
+// Publish is intentionally a complete article mutation, not a bare state
+// flip: the editor sends the exact content being published plus one idempotency
+// id, allowing the server to commit both in a single revision transaction.
+export function parseKnowledgePublishBody(
+  body: unknown
+): KnowledgePublishValidation {
+  if (typeof body !== "object" || body === null) {
+    return { ok: false, error: "Invalid publish payload." };
+  }
+  const raw = body as Record<string, unknown>;
+  const clientRequestId =
+    typeof raw.clientRequestId === "string" ? raw.clientRequestId.trim() : "";
+  if (!KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN.test(clientRequestId)) {
+    return { ok: false, error: "Missing or invalid publish request id." };
+  }
+  const parsed = parseKnowledgeInput(raw.input);
+  if (!parsed.ok) return parsed;
+  return { ok: true, input: parsed.input, clientRequestId };
 }
 
 interface MillisLike {
