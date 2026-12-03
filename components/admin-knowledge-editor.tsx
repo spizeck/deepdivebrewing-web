@@ -100,7 +100,9 @@ function toInput(draft: DraftState): KnowledgeArticleInput {
 
 interface StoredPublishRequest {
   clientRequestId: string;
-  input: KnowledgeArticleInput;
+  // Null means the operation was a clean publish-current request; those
+  // retries depend only on the request id, not on the editor's current fields.
+  input: KnowledgeArticleInput | null;
 }
 
 function publishRequestStorageKey(slug: string): string {
@@ -121,8 +123,8 @@ function readStoredPublishRequestId(
     if (
       typeof stored.clientRequestId === "string" &&
       KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN.test(stored.clientRequestId) &&
-      stored.input &&
-      sameKnowledgeArticleInput(stored.input, input)
+      (stored.input === null ||
+        (stored.input && sameKnowledgeArticleInput(stored.input, input)))
     ) {
       return stored.clientRequestId;
     }
@@ -135,7 +137,7 @@ function readStoredPublishRequestId(
 function writeStoredPublishRequestId(
   key: string,
   clientRequestId: string,
-  input: KnowledgeArticleInput
+  input: KnowledgeArticleInput | null
 ) {
   try {
     window.sessionStorage.setItem(
@@ -401,7 +403,9 @@ export function KnowledgeEditor({
         ? await api.updateArticle(existingSlug, input)
         : await api.createArticle(input);
       setSavedArticle(article);
-      setDirty(false);
+      if (sameKnowledgeArticleInput(toInput(draftRef.current), input)) {
+        setDirty(false);
+      }
       return article;
     } catch (error) {
       const message =
@@ -447,7 +451,8 @@ export function KnowledgeEditor({
         crypto.randomUUID();
     }
     const clientRequestId = publishRequestIdRef.current;
-    writeStoredPublishRequestId(requestKey, clientRequestId, submittedInput);
+    const publishInput = dirty ? submittedInput : null;
+    writeStoredPublishRequestId(requestKey, clientRequestId, publishInput);
     setBusy("publish");
     setStatusMessage("");
     try {
@@ -466,7 +471,7 @@ export function KnowledgeEditor({
       // stored article instead of overwriting a newer edit from another tab.
       const article = await api.publishArticle(
         targetSlug,
-        dirty ? submittedInput : null,
+        publishInput,
         clientRequestId
       );
       setSavedArticle(article);
