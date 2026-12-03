@@ -177,6 +177,38 @@ test("editor renders fields, toolbar, and live preview", async ({ page }) => {
   await expect(page.locator(".kb-prose .kb-callout-warning")).toBeVisible();
 });
 
+test("save-and-publish increments the fixture article by exactly one version", async ({
+  page,
+}) => {
+  await page.goto(`${FIXTURE}?view=edit`);
+  await waitForAnimations(page);
+
+  const body = page.getByLabel("Article Markdown");
+  await body.fill("## Purpose\n\nRevised in the browser smoke test.\n");
+  await page.getByRole("button", { name: "Save & publish" }).click();
+
+  // The fixture article starts at v002. Before #251 the editor's save step
+  // wrote v003 and the separate publish step immediately wrote v004.
+  await expect(
+    page.getByRole("status").filter({ hasText: "Published as v3." })
+  ).toBeVisible();
+});
+
+test("clean publish snapshots the stored article exactly once", async ({
+  page,
+}) => {
+  await page.goto(`${FIXTURE}?view=edit`);
+  await waitForAnimations(page);
+
+  await page.getByRole("button", { name: "Save & publish" }).click();
+
+  // No fields were edited, so the client sends the publish-current form of
+  // the operation rather than a stale copy of the article fields.
+  await expect(
+    page.getByRole("status").filter({ hasText: "Published as v3." })
+  ).toBeVisible();
+});
+
 test("editor attachment picker lists, inserts, and deletes fixture files", async ({
   page,
 }) => {

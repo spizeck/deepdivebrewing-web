@@ -10,6 +10,7 @@ import {
   KNOWLEDGE_VERSIONS_SUBCOLLECTION,
   knowledgeMarkdownReferencesAttachment,
   parseKnowledgeInput,
+  sameKnowledgeArticleInput,
   searchKnowledgeArticles,
   serializeKnowledgeArticle,
   serializeKnowledgeVersion,
@@ -213,40 +214,69 @@ export async function updateKnowledgeArticle(
   return getKnowledgeArticle(slug);
 }
 
-// Promotes a draft/archived article (or republishes an unchanged published
-// one is a no-op version bump only when content exists — here we always
-// record a revision, keeping a clean audit trail of publishes).
+// Atomically persists edited content (or uses the stored content for a clean
+// editor) and publishes it as exactly one revision. The client-generated
+// request id is stored on the revision inside the same transaction: a retry
+// of that logical operation is a replay, while a fresh intentional publish
+// uses a fresh id and bumps once.
 export async function publishKnowledgeArticle(
   slug: string,
-  actor: KnowledgeActorRef
+  input: KnowledgeArticleInput | null,
+  actor: KnowledgeActorRef,
+  clientRequestId: string
 ): Promise<KnowledgeArticleView> {
+  if (input && input.slug !== slug) {
+    throw new KnowledgeError("Slug cannot be changed after creation.", 400);
+  }
   const ref = collection().doc(slug);
   const now = Date.now();
 
   await getFirebaseAdminDb().runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
+    const versions = ref.collection(KNOWLEDGE_VERSIONS_SUBCOLLECTION);
+    const replayQuery = versions
+      .where("clientRequestId", "==", clientRequestId)
+      .limit(1);
+    const [snap, replaySnap] = await Promise.all([
+      tx.get(ref),
+      tx.get(replayQuery),
+    ]);
     if (!snap.exists) throw new KnowledgeNotFoundError(slug);
     const current = snap.data() as KnowledgeArticleDoc;
+    const publishInput = input ?? snapshotOf(current);
+
+    if (!replaySnap.empty) {
+      const replay = replaySnap.docs[0].data() as {
+        snapshot?: KnowledgeArticleInput;
+      };
+      if (
+        input &&
+        (!replay.snapshot || !sameKnowledgeArticleInput(replay.snapshot, input))
+      ) {
+        throw new KnowledgeError(
+          "This publish request id was already used with different article content. Start a new publish instead.",
+          409
+        );
+      }
+      // The first attempt already committed. Replays return the current
+      // article without touching either the article or its immutable history.
+      return;
+    }
 
     const nextVersion = (current.version ?? 0) + 1;
-    const snapshot = snapshotOf(current);
-    tx.set(
-      ref.collection(KNOWLEDGE_VERSIONS_SUBCOLLECTION).doc(versionId(nextVersion)),
-      {
-        version: nextVersion,
-        snapshot,
-        changedAt: now,
-        changedBy: actor,
-        changeType: "publish",
-      }
-    );
+    tx.set(versions.doc(versionId(nextVersion)), {
+      version: nextVersion,
+      snapshot: snapshotOf(publishInput),
+      changedAt: now,
+      changedBy: actor,
+      changeType: "publish",
+      clientRequestId,
+    });
     tx.update(ref, {
+      ...editableFields(publishInput, actor, now),
       status: "published",
       version: nextVersion,
       publishedAt: now,
       publishedBy: actor,
-      updatedAt: now,
-      updatedBy: actor,
     });
   });
 

@@ -213,6 +213,9 @@ export interface KnowledgeVersionDoc {
   changedAt: number;
   changedBy: KnowledgeActorRef;
   changeType: KnowledgeVersionChangeType;
+  // Idempotency handle for the client operation that created the revision.
+  // Internal metadata only — it is not part of the serialized revision view.
+  clientRequestId?: string;
 }
 
 export interface KnowledgeVersionView {
@@ -225,6 +228,11 @@ export interface KnowledgeVersionView {
 }
 
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+// Browser-generated UUID identifying one logical publish operation. The
+// server stores it on the revision it creates, so a retry of that operation
+// can be recognized without creating a second revision.
+export const KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const TITLE_MAX = 200;
 const SUMMARY_MAX = 500;
 const TAG_MAX = 40;
@@ -284,6 +292,22 @@ export function normalizeTags(tags: unknown): string[] {
     if (normalized) seen.add(normalized);
   }
   return [...seen].slice(0, TAGS_MAX);
+}
+
+export function sameKnowledgeArticleInput(
+  a: KnowledgeArticleInput,
+  b: KnowledgeArticleInput
+): boolean {
+  return (
+    a.title === b.title &&
+    a.slug === b.slug &&
+    a.summary === b.summary &&
+    a.category === b.category &&
+    a.documentType === b.documentType &&
+    a.bodyMarkdown === b.bodyMarkdown &&
+    a.tags.length === b.tags.length &&
+    a.tags.every((tag, index) => tag === b.tags[index])
+  );
 }
 
 export type KnowledgeValidation =
@@ -357,6 +381,42 @@ export function parseKnowledgeInput(body: unknown): KnowledgeValidation {
       bodyMarkdown,
     },
   };
+}
+
+export type KnowledgePublishValidation =
+  | {
+      ok: true;
+      input: KnowledgeArticleInput | null;
+      clientRequestId: string;
+    }
+  | { ok: false; error: string };
+
+// Publish carries one idempotency id plus either the exact edited content to
+// commit atomically, or null for a clean editor publishing the stored content.
+// Keeping clean publishes server-mediated avoids overwriting newer edits from
+// another tab with a stale, untouched form.
+export function parseKnowledgePublishBody(
+  body: unknown
+): KnowledgePublishValidation {
+  if (typeof body !== "object" || body === null) {
+    return { ok: false, error: "Invalid publish payload." };
+  }
+  const raw = body as Record<string, unknown>;
+  const clientRequestId =
+    typeof raw.clientRequestId === "string" ? raw.clientRequestId.trim() : "";
+  if (!KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN.test(clientRequestId)) {
+    return {
+      ok: false,
+      error:
+        "Missing or invalid publish request id. Reload the editor before publishing.",
+    };
+  }
+  if (raw.input === null) {
+    return { ok: true, input: null, clientRequestId };
+  }
+  const parsed = parseKnowledgeInput(raw.input);
+  if (!parsed.ok) return parsed;
+  return { ok: true, input: parsed.input, clientRequestId };
 }
 
 interface MillisLike {
