@@ -186,15 +186,30 @@ export async function createKnowledgeCategory(
       updatedBy: actor,
     });
   } else {
-    await ref.create({
-      slug: input.slug,
-      label: input.label,
-      archived: false,
-      createdAt: now,
-      createdBy: actor,
-      updatedAt: now,
-      updatedBy: actor,
-    });
+    try {
+      await ref.create({
+        slug: input.slug,
+        label: input.label,
+        archived: false,
+        createdAt: now,
+        createdBy: actor,
+        updatedAt: now,
+        updatedBy: actor,
+      });
+    } catch (error) {
+      if (
+        typeof error === "object" &&
+        error !== null &&
+        "code" in error &&
+        (error as { code: unknown }).code === 6 // ALREADY_EXISTS
+      ) {
+        throw new KnowledgeError(
+          `A category with slug "${input.slug}" already exists.`,
+          409
+        );
+      }
+      throw error;
+    }
   }
   return { slug: input.slug, label: input.label, builtIn };
 }
@@ -347,7 +362,6 @@ export async function updateKnowledgeArticle(
   await requireActiveArticleCategory(input);
   const ref = collection().doc(slug);
   const now = Date.now();
-  const categories = await listKnowledgeCategories();
 
   await getFirebaseAdminDb().runTransaction(async (tx) => {
     const snap = await tx.get(ref);

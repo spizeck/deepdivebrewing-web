@@ -46,8 +46,12 @@ function CategoryRow({
         slug: category.slug,
         label: label.trim(),
       });
-      await onChanged();
-      setMessage(`Saved ${label.trim()}.`);
+      try {
+        await onChanged();
+        setMessage(`Saved ${label.trim()}.`);
+      } catch {
+        setMessage(`Saved ${label.trim()}, but refreshing the list failed.`);
+      }
     } catch (error) {
       setMessage(errorMessage(error, "Failed to save category."));
     } finally {
@@ -60,8 +64,12 @@ function CategoryRow({
     setMessage("");
     try {
       await api.deleteCategory(category.slug);
-      await onChanged();
-      setMessage(`Deleted ${category.label}.`);
+      try {
+        await onChanged();
+        setMessage(`Deleted ${category.label}.`);
+      } catch {
+        setMessage(`Deleted ${category.label}, but refreshing the list failed.`);
+      }
     } catch (error) {
       setMessage(errorMessage(error, "Failed to delete category."));
       setConfirmingDelete(false);
@@ -71,7 +79,7 @@ function CategoryRow({
   }
 
   return (
-    <li className="grid gap-2 rounded-md border border-stone bg-paper p-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+    <li className="grid gap-2 rounded-md border border-stone bg-paper p-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <label className="text-sm">
         <span className="sr-only">Category name for {category.slug}</span>
         <input
@@ -157,8 +165,12 @@ export function KnowledgeCategoryManager({
     try {
       await api.createCategory({ slug, label });
       setNewLabel("");
-      await onChanged();
-      setMessage(`Added ${label}.`);
+      try {
+        await onChanged();
+        setMessage(`Added ${label}.`);
+      } catch {
+        setMessage(`Added ${label}, but refreshing the list failed.`);
+      }
     } catch (error) {
       setMessage(errorMessage(error, "Failed to add category."));
     } finally {
@@ -173,7 +185,7 @@ export function KnowledgeCategoryManager({
         Articles keep their existing category until an editor intentionally
         changes and saves them.
       </p>
-      <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
         <label className="text-sm">
           <span className="sr-only">New category name</span>
           <input

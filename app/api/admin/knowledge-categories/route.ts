@@ -3,6 +3,7 @@ import { requireAdminActor } from "@/lib/admin-auth";
 import {
   badRequestResponse,
   getBearerToken,
+  readJsonBodyWithLimit,
   unauthorizedResponse,
 } from "@/lib/api-auth";
 import { apiErrorResponse } from "@/lib/api-error";
@@ -37,15 +38,19 @@ export async function POST(req: NextRequest) {
   const idToken = getBearerToken(req);
   if (!idToken) return unauthorizedResponse();
 
-  let body: unknown;
-  try {
-    body = await req.json();
-  } catch {
-    return badRequestResponse("Invalid JSON body.");
-  }
-
   try {
     const actor = await requireAdminActor(idToken);
+    const json = await readJsonBodyWithLimit(req, 10_000);
+    if (!json.ok) {
+      if (json.reason === "too-large") {
+        return NextResponse.json(
+          { ok: false, error: "Request body too large." },
+          { status: 413 }
+        );
+      }
+      return badRequestResponse("Invalid JSON body.");
+    }
+    const body = json.value;
     const parsed = parseKnowledgeCategoryInput(body);
     if (!parsed.ok) return badRequestResponse(parsed.error);
 

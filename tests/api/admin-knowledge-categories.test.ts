@@ -15,11 +15,22 @@ mock.module("server-only", { namedExports: {} });
 
 mock.module("@/lib/admin-auth", {
   namedExports: {
-    requireAdminActor: async () => ({
-      token: { uid: "admin-1", email: "admin@example.test" },
-      claims: { admin: true, role: "admin" },
-      record: { uid: "admin-1", email: "admin@example.test" },
-    }),
+    requireAdminActor: async (idToken: string) => {
+      if (idToken !== "id-token") {
+        const error = new Error("Forbidden.") as Error & {
+          status: number;
+          clientSafe: true;
+        };
+        error.status = 403;
+        error.clientSafe = true;
+        throw error;
+      }
+      return {
+        token: { uid: "admin-1", email: "admin@example.test" },
+        claims: { admin: true, role: "admin" },
+        record: { uid: "admin-1", email: "admin@example.test" },
+      };
+    },
   },
 });
 
@@ -83,12 +94,13 @@ function req(
   url: string,
   method = "GET",
   body?: unknown,
-  authenticated = true
+  authenticated = true,
+  token = "id-token"
 ): NextRequest {
   return new NextRequest(`https://deepdivebrewing.com${url}`, {
     method,
     headers: {
-      ...(authenticated ? { authorization: "Bearer id-token" } : {}),
+      ...(authenticated ? { authorization: `Bearer ${token}` } : {}),
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -119,6 +131,35 @@ describe("GET/POST /api/admin/knowledge-categories", () => {
       ).status,
       401
     );
+    assert.deepStrictEqual(calls, []);
+  });
+
+  it("rejects a non-admin actor before parsing or mutating the payload", async () => {
+    const route = await import("@/app/api/admin/knowledge-categories/route");
+    const response = await route.POST(
+      req(
+        "/api/admin/knowledge-categories",
+        "POST",
+        { slug: "water-quality", label: "Water Quality" },
+        true,
+        "non-admin-token"
+      )
+    );
+
+    assert.strictEqual(response.status, 403);
+    assert.deepStrictEqual(calls, []);
+  });
+
+  it("rejects oversized authenticated bodies before parsing or mutating", async () => {
+    const route = await import("@/app/api/admin/knowledge-categories/route");
+    const response = await route.POST(
+      req("/api/admin/knowledge-categories", "POST", {
+        slug: "water-quality",
+        label: `Water Quality ${"x".repeat(10_000)}`,
+      })
+    );
+
+    assert.strictEqual(response.status, 413);
     assert.deepStrictEqual(calls, []);
   });
 

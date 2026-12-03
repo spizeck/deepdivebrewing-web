@@ -264,6 +264,11 @@ test("editor can save classification without publishing or creating a revision",
       hasText: "Classification saved without publishing or creating a revision.",
     })
   ).toBeVisible();
+  await expect(page.getByLabel("Category")).toHaveValue("quality-control");
+  await expect(page.getByLabel("Document type")).toHaveValue("quick-reference");
+  await expect(
+    page.getByRole("button", { name: "Save classification only" })
+  ).toBeDisabled();
 });
 
 test("save-and-publish increments the fixture article by exactly one version", async ({

@@ -76,7 +76,7 @@ function ArticleRow({
       <Link
         href={`/admin/knowledge/${article.slug}`}
         className={cn(
-          "block rounded-lg border border-stone bg-paper px-3 py-2.5 hover:border-ink/30",
+          "block rounded-lg border border-stone bg-paper px-4 py-3 hover:border-ink/30 hover:bg-stone/10",
           pressableClasses
         )}
       >
@@ -143,26 +143,24 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
   const [sortMode, setSortMode] = useState<SortMode>("alpha");
   const [viewMode, setViewMode] = useState<ViewMode>("grouped");
   const [results, setResults] = useState<KnowledgeSearchHit[] | null>(null);
+  const [searchError, setSearchError] = useState(false);
   const searchSeq = useRef(0);
+  const categorySeq = useRef(0);
 
   const refreshCategories = useCallback(async () => {
+    const seq = ++categorySeq.current;
     const next = await api.listCategories();
-    setCategories(sortKnowledgeCategories(next));
+    if (seq === categorySeq.current) {
+      setCategories(sortKnowledgeCategories(next));
+    }
   }, [api]);
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([
-      api.listArticles(),
-      api.listCategories().catch((error) => {
-        console.error(error);
-        return FALLBACK_CATEGORIES;
-      }),
-    ])
-      .then(([list, nextCategories]) => {
-        if (cancelled) return;
-        setArticles(list);
-        setCategories(sortKnowledgeCategories(nextCategories));
+    api
+      .listArticles()
+      .then((list) => {
+        if (!cancelled) setArticles(list);
       })
       .catch((error) => {
         console.error(error);
@@ -170,6 +168,17 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
+      });
+    const categoryRequest = ++categorySeq.current;
+    api
+      .listCategories()
+      .then((nextCategories) => {
+        if (!cancelled && categoryRequest === categorySeq.current) {
+          setCategories(sortKnowledgeCategories(nextCategories));
+        }
+      })
+      .catch((error) => {
+        console.error(error);
       });
     return () => {
       cancelled = true;
@@ -183,16 +192,23 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
       () => {
         if (!trimmed) {
           setResults(null);
+          setSearchError(false);
           return;
         }
         api
           .searchArticles(trimmed)
           .then((hits) => {
-            if (searchSeq.current === seq) setResults(hits);
+            if (searchSeq.current === seq) {
+              setResults(hits);
+              setSearchError(false);
+            }
           })
           .catch((error) => {
             console.error(error);
-            if (searchSeq.current === seq) setResults([]);
+            if (searchSeq.current === seq) {
+              setResults(null);
+              setSearchError(true);
+            }
           });
       },
       trimmed ? 250 : 0
@@ -219,6 +235,7 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
   }, [articles, categories]);
 
   const items = useMemo(() => {
+    if (searchError) return [];
     const base: DisplayItem[] = results
       ? results.map((hit) => ({
           article: hit.article,
@@ -240,7 +257,7 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
         return true;
       })
       .sort((a, b) => compareArticles(a.article, b.article, sortMode));
-  }, [articles, results, categoryFilter, typeFilter, sortMode]);
+  }, [articles, results, searchError, categoryFilter, typeFilter, sortMode]);
 
   const groupedItems = useMemo(() => {
     const groups = new Map<string, DisplayItem[]>();
@@ -259,7 +276,7 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
   const searching = queryText.trim().length > 0;
   const showGrouped = !searching && viewMode === "grouped";
   const selectClass =
-    "w-full rounded-md border border-ink/50 bg-paper px-3 py-2 text-sm";
+    "w-full rounded-md border border-ink/50 bg-paper px-3 py-2 text-sm hover:bg-stone/20";
 
   return (
     <div className="space-y-5">
@@ -355,7 +372,7 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
       <details className="rounded-lg border border-stone bg-paper">
         <summary
           className={cn(
-            "flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-medium",
+            "flex cursor-pointer items-center gap-2 px-4 py-2.5 text-sm font-medium hover:bg-stone/20",
             pressableClasses
           )}
         >
@@ -374,6 +391,12 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
       {loadError && (
         <p role="alert" className="text-sm text-ember">
           {loadError}
+        </p>
+      )}
+
+      {searchError && (
+        <p role="alert" className="text-sm text-ember">
+          Search failed. Check the connection and try again.
         </p>
       )}
 
