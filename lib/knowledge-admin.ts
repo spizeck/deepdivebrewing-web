@@ -5,13 +5,18 @@ import { getFirebaseAdminBucket } from "@/lib/firebase-admin-storage";
 import {
   isKnowledgeAttachmentName,
   isKnowledgeSlug,
+  KNOWLEDGE_CATEGORIES_COLLECTION,
+  KNOWLEDGE_CATEGORY_DEFINITIONS,
   KNOWLEDGE_COLLECTION,
   KNOWLEDGE_STORAGE_PREFIX,
+  KNOWLEDGE_UNCATEGORIZED,
   KNOWLEDGE_VERSIONS_SUBCOLLECTION,
   knowledgeMarkdownReferencesAttachment,
+  isManagedKnowledgeCategorySlug,
   parseKnowledgeInput,
   sameKnowledgeArticleInput,
   searchKnowledgeArticles,
+  sortKnowledgeCategories,
   serializeKnowledgeArticle,
   serializeKnowledgeVersion,
   type KnowledgeActorRef,
@@ -20,6 +25,9 @@ import {
   type KnowledgeArticleView,
   type KnowledgeArticleSummary,
   type KnowledgeAttachmentView,
+  type KnowledgeCategoryInput,
+  type KnowledgeCategoryView,
+  type KnowledgeClassificationInput,
   type KnowledgeSearchHit,
   type KnowledgeVersionView,
   toKnowledgeSummary,
@@ -63,6 +71,10 @@ function collection() {
   return getFirebaseAdminDb().collection(KNOWLEDGE_COLLECTION);
 }
 
+function categoriesCollection() {
+  return getFirebaseAdminDb().collection(KNOWLEDGE_CATEGORIES_COLLECTION);
+}
+
 function snapshotOf(input: KnowledgeArticleInput): KnowledgeArticleInput {
   return {
     title: input.title,
@@ -89,6 +101,156 @@ function editableFields(
     updatedAt: now,
     updatedBy: actor,
   };
+}
+
+interface StoredKnowledgeCategory {
+  slug?: unknown;
+  label?: unknown;
+  archived?: unknown;
+}
+
+function storedCategorySlug(data: StoredKnowledgeCategory, fallback: string) {
+  return typeof data.slug === "string" ? data.slug : fallback;
+}
+
+// Merge stored custom categories and administrator overrides over the
+// compatibility built-ins. A stored `archived` document is a tombstone for a
+// deleted built-in or custom category; keeping it makes deletion of a built-in
+// durable without a deployment or migration.
+export async function listKnowledgeCategories(): Promise<KnowledgeCategoryView[]> {
+  const snap = await categoriesCollection().get();
+  const merged = new Map<string, KnowledgeCategoryView>(
+    KNOWLEDGE_CATEGORY_DEFINITIONS.map((category) => [
+      category.slug,
+      { slug: category.slug, label: category.label, builtIn: true },
+    ])
+  );
+
+  for (const doc of snap.docs) {
+    const data = doc.data() as StoredKnowledgeCategory;
+    const slug = storedCategorySlug(data, doc.id);
+    if (!isManagedKnowledgeCategorySlug(slug)) continue;
+    if (data.archived === true) {
+      merged.delete(slug);
+      continue;
+    }
+    if (typeof data.label !== "string" || !data.label.trim()) continue;
+    merged.set(slug, {
+      slug,
+      label: data.label.trim(),
+      builtIn: KNOWLEDGE_CATEGORY_DEFINITIONS.some(
+        (category) => category.slug === slug
+      ),
+    });
+  }
+  return sortKnowledgeCategories([...merged.values()]);
+}
+
+async function requireActiveKnowledgeCategory(slug: string) {
+  if (slug === KNOWLEDGE_UNCATEGORIZED) return;
+  const categories = await listKnowledgeCategories();
+  if (!categories.some((category) => category.slug === slug)) {
+    throw new KnowledgeError(
+      "Choose an active category, or create it before saving the article.",
+      400
+    );
+  }
+}
+
+async function requireActiveArticleCategory(input: KnowledgeArticleInput) {
+  await requireActiveKnowledgeCategory(input.category);
+}
+
+export async function createKnowledgeCategory(
+  input: KnowledgeCategoryInput,
+  actor: KnowledgeActorRef
+): Promise<KnowledgeCategoryView> {
+  const categories = await listKnowledgeCategories();
+  if (categories.some((category) => category.slug === input.slug)) {
+    throw new KnowledgeError(
+      `A category with slug "${input.slug}" already exists.`,
+      409
+    );
+  }
+  const now = Date.now();
+  const ref = categoriesCollection().doc(input.slug);
+  const existing = await ref.get();
+  const builtIn = KNOWLEDGE_CATEGORY_DEFINITIONS.some(
+    (category) => category.slug === input.slug
+  );
+  if (existing.exists) {
+    await ref.update({
+      label: input.label,
+      archived: false,
+      updatedAt: now,
+      updatedBy: actor,
+    });
+  } else {
+    await ref.create({
+      slug: input.slug,
+      label: input.label,
+      archived: false,
+      createdAt: now,
+      createdBy: actor,
+      updatedAt: now,
+      updatedBy: actor,
+    });
+  }
+  return { slug: input.slug, label: input.label, builtIn };
+}
+
+export async function updateKnowledgeCategory(
+  slug: string,
+  label: string,
+  actor: KnowledgeActorRef
+): Promise<KnowledgeCategoryView> {
+  const categories = await listKnowledgeCategories();
+  const existing = categories.find((category) => category.slug === slug);
+  if (!existing) throw new KnowledgeError("Category not found.", 404);
+  const now = Date.now();
+  await categoriesCollection().doc(slug).set(
+    {
+      slug,
+      label,
+      archived: false,
+      updatedAt: now,
+      updatedBy: actor,
+    },
+    { merge: true }
+  );
+  return { ...existing, label };
+}
+
+// Deletion is refused while any article uses the category. That is the
+// invariant that keeps category management from orphaning articles; it never
+// rewrites article documents or creates publication revisions as a side effect.
+export async function deleteKnowledgeCategory(
+  slug: string,
+  actor: KnowledgeActorRef
+): Promise<void> {
+  const categories = await listKnowledgeCategories();
+  const existing = categories.find((category) => category.slug === slug);
+  if (!existing) throw new KnowledgeError("Category not found.", 404);
+  const inUse = await collection()
+    .where("category", "==", slug)
+    .limit(1)
+    .get();
+  if (!inUse.empty) {
+    throw new KnowledgeError(
+      `"${existing.label}" is still used by at least one article. Reassign those articles before deleting it.`,
+      409
+    );
+  }
+  await categoriesCollection().doc(slug).set(
+    {
+      slug,
+      label: existing.label,
+      archived: true,
+      updatedAt: Date.now(),
+      updatedBy: actor,
+    },
+    { merge: true }
+  );
 }
 
 export async function listKnowledgeArticles(): Promise<
@@ -133,6 +295,7 @@ export async function createKnowledgeArticle(
   input: KnowledgeArticleInput,
   actor: KnowledgeActorRef
 ): Promise<KnowledgeArticleView> {
+  await requireActiveArticleCategory(input);
   const ref = collection().doc(input.slug);
   const now = Date.now();
 
@@ -180,6 +343,7 @@ export async function updateKnowledgeArticle(
   if (input.slug !== slug) {
     throw new KnowledgeError("Slug cannot be changed after creation.", 400);
   }
+  await requireActiveArticleCategory(input);
   const ref = collection().doc(slug);
   const now = Date.now();
 
@@ -214,6 +378,28 @@ export async function updateKnowledgeArticle(
   return getKnowledgeArticle(slug);
 }
 
+// Classification-only update for taxonomy maintenance. It deliberately does
+// not increment `version`, write a revision snapshot, change publish state, or
+// touch the body/history: category and type are navigation metadata. Normal
+// content saves and publishes keep the revision semantics above unchanged.
+export async function updateKnowledgeClassification(
+  slug: string,
+  input: KnowledgeClassificationInput,
+  actor: KnowledgeActorRef
+): Promise<KnowledgeArticleView> {
+  await requireActiveKnowledgeCategory(input.category);
+  const ref = collection().doc(slug);
+  const snap = await ref.get();
+  if (!snap.exists) throw new KnowledgeNotFoundError(slug);
+  await ref.update({
+    category: input.category,
+    documentType: input.documentType,
+    updatedAt: Date.now(),
+    updatedBy: actor,
+  });
+  return getKnowledgeArticle(slug);
+}
+
 // Atomically persists edited content (or uses the stored content for a clean
 // editor) and publishes it as exactly one revision. The client-generated
 // request id is stored on the revision inside the same transaction: a retry
@@ -228,6 +414,7 @@ export async function publishKnowledgeArticle(
   if (input && input.slug !== slug) {
     throw new KnowledgeError("Slug cannot be changed after creation.", 400);
   }
+  if (input) await requireActiveArticleCategory(input);
   const ref = collection().doc(slug);
   const now = Date.now();
 

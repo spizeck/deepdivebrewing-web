@@ -159,6 +159,11 @@ const tx = {
 
 const fakeDb = {
   collection: (name: string) => {
+    if (name === "knowledgeCategories") {
+      return {
+        get: async () => ({ docs: [] }),
+      };
+    }
     if (name !== "knowledgeArticles") {
       throw new Error(`Unexpected fake collection ${name}`);
     }

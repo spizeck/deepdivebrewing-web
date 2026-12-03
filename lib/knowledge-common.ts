@@ -10,40 +10,58 @@
 
 export const KNOWLEDGE_COLLECTION = "knowledgeArticles";
 export const KNOWLEDGE_VERSIONS_SUBCOLLECTION = "versions";
+export const KNOWLEDGE_CATEGORIES_COLLECTION = "knowledgeCategories";
+export const KNOWLEDGE_UNCATEGORIZED = "uncategorized";
 
-// Validated category list — a full category manager is out of scope for the
-// MVP, but a controlled vocabulary keeps the left nav and search filters
-// predictable. Values are stored verbatim on documents.
-export const KNOWLEDGE_CATEGORIES = [
-  "brewery-operations",
-  "brewing",
-  "cleaning-sanitation",
-  "packaging",
-  "equipment",
-  "tours",
-  "sales-distribution",
-  "accounting",
-  "safety",
-  "admin-it",
+// Built-in categories combine the requested brewery operations vocabulary
+// with the pre-existing slugs. Overlapping legacy slugs keep their stored
+// values but use the current owner-facing labels (for example the existing
+// `equipment` slug is presented as Equipment & Maintenance). Administrators
+// can rename or delete unused entries; custom categories are stored in the
+// knowledgeCategories collection and merged over these defaults server-side.
+export const KNOWLEDGE_CATEGORY_DEFINITIONS = [
+  { slug: "brewery-operations", label: "General Operations" },
+  { slug: "brewing", label: "Brewing" },
+  { slug: "cellar-fermentation", label: "Cellar & Fermentation" },
+  { slug: "cleaning-sanitation", label: "Cleaning & Sanitation" },
+  { slug: "packaging", label: "Packaging" },
+  { slug: "equipment", label: "Equipment & Maintenance" },
+  { slug: "quality-control", label: "Quality Control" },
+  { slug: "safety", label: "Health & Safety" },
+  { slug: "tours", label: "Tours" },
+  { slug: "sales-distribution", label: "Sales & Distribution" },
+  { slug: "accounting", label: "Accounting" },
+  { slug: "admin-it", label: "Admin / IT" },
 ] as const;
 
-export type KnowledgeCategory = (typeof KNOWLEDGE_CATEGORIES)[number];
+// Categories are dynamic, so article documents store the slug as a string.
+export type KnowledgeCategory = string;
 
-export const KNOWLEDGE_CATEGORY_LABELS: Record<KnowledgeCategory, string> = {
-  "brewery-operations": "Brewery Operations",
-  brewing: "Brewing",
-  "cleaning-sanitation": "Cleaning & Sanitation",
-  packaging: "Packaging",
-  equipment: "Equipment",
-  tours: "Tours",
-  "sales-distribution": "Sales & Distribution",
-  accounting: "Accounting",
-  safety: "Safety",
-  "admin-it": "Admin / IT",
-};
+export const KNOWLEDGE_CATEGORIES = KNOWLEDGE_CATEGORY_DEFINITIONS.map(
+  (category) => category.slug
+);
+
+export const KNOWLEDGE_CATEGORY_LABELS: Record<string, string> = Object.fromEntries(
+  KNOWLEDGE_CATEGORY_DEFINITIONS.map((category) => [
+    category.slug,
+    category.label,
+  ])
+);
+
+export interface KnowledgeCategoryView {
+  slug: string;
+  label: string;
+  builtIn: boolean;
+}
+
+export interface KnowledgeCategoryInput {
+  slug: string;
+  label: string;
+}
 
 export const KNOWLEDGE_DOCUMENT_TYPES = [
   "sop",
+  "quick-reference",
   "checklist",
   "reference",
   "policy",
@@ -57,8 +75,9 @@ export const KNOWLEDGE_DOCUMENT_TYPE_LABELS: Record<
   string
 > = {
   sop: "SOP",
+  "quick-reference": "Quick Reference",
   checklist: "Checklist",
-  reference: "Reference",
+  reference: "General Reference",
   policy: "Policy",
 };
 
@@ -164,6 +183,11 @@ export interface KnowledgeActorRef {
   name: string;
 }
 
+export interface KnowledgeClassificationInput {
+  category: KnowledgeCategory;
+  documentType: KnowledgeDocumentType;
+}
+
 export interface KnowledgeArticleInput {
   title: string;
   slug: string;
@@ -255,7 +279,11 @@ export function isKnowledgeSlug(value: string): boolean {
 }
 
 export function isKnowledgeCategory(value: string): value is KnowledgeCategory {
-  return (KNOWLEDGE_CATEGORIES as readonly string[]).includes(value);
+  return value === KNOWLEDGE_UNCATEGORIZED || isKnowledgeSlug(value);
+}
+
+export function isManagedKnowledgeCategorySlug(value: string): boolean {
+  return value !== KNOWLEDGE_UNCATEGORIZED && isKnowledgeSlug(value);
 }
 
 export function isKnowledgeDocumentType(
@@ -264,10 +292,70 @@ export function isKnowledgeDocumentType(
   return (KNOWLEDGE_DOCUMENT_TYPES as readonly string[]).includes(value);
 }
 
-export function knowledgeCategoryLabel(value: string): string {
-  return isKnowledgeCategory(value)
-    ? KNOWLEDGE_CATEGORY_LABELS[value]
-    : value;
+function humanizeKnowledgeSlug(value: string): string {
+  return value
+    .split("-")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+export function knowledgeCategoryLabel(
+  value: string,
+  categories: KnowledgeCategoryView[] = []
+): string {
+  if (value === KNOWLEDGE_UNCATEGORIZED) return "Uncategorized";
+  const managed = categories.find((category) => category.slug === value);
+  if (managed) return managed.label;
+  return KNOWLEDGE_CATEGORY_LABELS[value] ?? humanizeKnowledgeSlug(value);
+}
+
+export function sortKnowledgeCategories(
+  categories: KnowledgeCategoryView[]
+): KnowledgeCategoryView[] {
+  return [...categories].sort((a, b) => a.label.localeCompare(b.label));
+}
+
+export function builtInKnowledgeCategories(): KnowledgeCategoryView[] {
+  return sortKnowledgeCategories(
+    KNOWLEDGE_CATEGORY_DEFINITIONS.map((category) => ({
+      ...category,
+      builtIn: true,
+    }))
+  );
+}
+
+export type KnowledgeCategoryValidation =
+  | { ok: true; input: KnowledgeCategoryInput }
+  | { ok: false; error: string };
+
+const CATEGORY_LABEL_MAX = 80;
+
+export function parseKnowledgeCategoryInput(
+  body: unknown
+): KnowledgeCategoryValidation {
+  if (typeof body !== "object" || body === null) {
+    return { ok: false, error: "Invalid category payload." };
+  }
+  const raw = body as Record<string, unknown>;
+  const slug =
+    typeof raw.slug === "string" ? raw.slug.trim().toLowerCase() : "";
+  if (!isManagedKnowledgeCategorySlug(slug)) {
+    return {
+      ok: false,
+      error:
+        "Category slug must be lowercase letters, numbers, and hyphens, and cannot be Uncategorized.",
+    };
+  }
+  const label = typeof raw.label === "string" ? raw.label.trim() : "";
+  if (!label) return { ok: false, error: "Category name is required." };
+  if (label.length > CATEGORY_LABEL_MAX) {
+    return {
+      ok: false,
+      error: `Category name must be ${CATEGORY_LABEL_MAX} characters or fewer.`,
+    };
+  }
+  return { ok: true, input: { slug, label } };
 }
 
 export function knowledgeDocumentTypeLabel(value: string): string {
@@ -383,6 +471,38 @@ export function parseKnowledgeInput(body: unknown): KnowledgeValidation {
   };
 }
 
+export type KnowledgeClassificationValidation =
+  | { ok: true; input: KnowledgeClassificationInput }
+  | { ok: false; error: string };
+
+// Classification is taxonomy metadata rather than article content. It is
+// validated separately because the metadata-only classification endpoint must
+// not snapshot or republish the article body.
+export function parseKnowledgeClassificationInput(
+  body: unknown
+): KnowledgeClassificationValidation {
+  if (typeof body !== "object" || body === null) {
+    return { ok: false, error: "Invalid classification payload." };
+  }
+  const raw = body as Record<string, unknown>;
+  if (typeof raw.category !== "string" || !isKnowledgeCategory(raw.category)) {
+    return { ok: false, error: "Choose a valid category." };
+  }
+  if (
+    typeof raw.documentType !== "string" ||
+    !isKnowledgeDocumentType(raw.documentType)
+  ) {
+    return { ok: false, error: "Choose a valid document type." };
+  }
+  return {
+    ok: true,
+    input: {
+      category: raw.category,
+      documentType: raw.documentType,
+    },
+  };
+}
+
 export type KnowledgePublishValidation =
   | {
       ok: true;
@@ -461,12 +581,15 @@ export function serializeKnowledgeArticle(
     title: typeof data.title === "string" ? data.title : "",
     slug: typeof data.slug === "string" ? data.slug : "",
     summary: typeof data.summary === "string" ? data.summary : "",
-    category: isKnowledgeCategory(String(data.category))
-      ? (data.category as KnowledgeCategory)
-      : "brewery-operations",
-    documentType: isKnowledgeDocumentType(String(data.documentType))
-      ? (data.documentType as KnowledgeDocumentType)
-      : "sop",
+    category:
+      typeof data.category === "string" && isKnowledgeCategory(data.category)
+        ? data.category
+        : KNOWLEDGE_UNCATEGORIZED,
+    documentType:
+      typeof data.documentType === "string" &&
+      isKnowledgeDocumentType(data.documentType)
+        ? data.documentType
+        : "reference",
     tags: normalizeTags(data.tags),
     bodyMarkdown:
       typeof data.bodyMarkdown === "string" ? data.bodyMarkdown : "",

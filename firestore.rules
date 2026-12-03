@@ -175,6 +175,12 @@ service cloud.firestore {
       }
     }
 
+    // Knowledge Base category metadata is likewise server-mediated through
+    // /api/admin/knowledge/categories* behind requireAdminActor.
+    match /knowledgeCategories/{categoryId} {
+      allow read, write: if false;
+    }
+
     match /adminAuditLogs/{logId} {
       allow create: if hasActiveSuperAdmin();
       allow read: if hasActiveSuperAdmin();

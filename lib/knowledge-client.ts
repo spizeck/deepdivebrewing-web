@@ -3,6 +3,9 @@ import type {
   KnowledgeArticleSummary,
   KnowledgeArticleView,
   KnowledgeAttachmentView,
+  KnowledgeCategoryInput,
+  KnowledgeCategoryView,
+  KnowledgeClassificationInput,
   KnowledgeSearchHit,
   KnowledgeVersionView,
 } from "@/lib/knowledge-common";
@@ -31,6 +34,19 @@ export interface KnowledgeVersionListItem extends Omit<
 export interface KnowledgeApi {
   listArticles: () => Promise<KnowledgeArticleSummary[]>;
   searchArticles: (queryText: string) => Promise<KnowledgeSearchHit[]>;
+  listCategories: () => Promise<KnowledgeCategoryView[]>;
+  createCategory: (
+    input: KnowledgeCategoryInput
+  ) => Promise<KnowledgeCategoryView>;
+  updateCategory: (
+    slug: string,
+    input: KnowledgeCategoryInput
+  ) => Promise<KnowledgeCategoryView>;
+  deleteCategory: (slug: string) => Promise<void>;
+  updateClassification: (
+    slug: string,
+    input: KnowledgeClassificationInput
+  ) => Promise<KnowledgeArticleView>;
   getArticle: (slug: string) => Promise<KnowledgeArticleView>;
   createArticle: (
     input: KnowledgeArticleInput
@@ -117,6 +133,44 @@ export function createKnowledgeApi(user: KnowledgeApiUser): KnowledgeApi {
         `/api/admin/knowledge?q=${encodeURIComponent(queryText)}`
       );
       return data.results;
+    },
+    listCategories: async () => {
+      const data = await request<{ categories: KnowledgeCategoryView[] }>(
+        user,
+        "/api/admin/knowledge/categories"
+      );
+      return data.categories;
+    },
+    createCategory: async (input) => {
+      const data = await request<{ category: KnowledgeCategoryView }>(
+        user,
+        "/api/admin/knowledge/categories",
+        { method: "POST", body: JSON.stringify(input) }
+      );
+      return data.category;
+    },
+    updateCategory: async (slug, input) => {
+      const data = await request<{ category: KnowledgeCategoryView }>(
+        user,
+        `/api/admin/knowledge/categories/${encodeURIComponent(slug)}`,
+        { method: "PUT", body: JSON.stringify(input) }
+      );
+      return data.category;
+    },
+    deleteCategory: async (slug) => {
+      await request(
+        user,
+        `/api/admin/knowledge/categories/${encodeURIComponent(slug)}`,
+        { method: "DELETE" }
+      );
+    },
+    updateClassification: async (slug, input) => {
+      const data = await request<{ article: KnowledgeArticleView }>(
+        user,
+        `/api/admin/knowledge/${encodeURIComponent(slug)}/classification`,
+        { method: "POST", body: JSON.stringify(input) }
+      );
+      return data.article;
     },
     getArticle: async (slug) => {
       const data = await request<{ article: KnowledgeArticleView }>(

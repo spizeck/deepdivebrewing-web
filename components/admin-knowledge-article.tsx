@@ -25,11 +25,13 @@ import {
   type KnowledgeApiUser,
 } from "@/lib/knowledge-client";
 import {
+  builtInKnowledgeCategories,
   knowledgeCategoryLabel,
   knowledgeDocumentTitle,
   knowledgeDocumentTypeLabel,
   type KnowledgeArticleSummary,
   type KnowledgeArticleView,
+  type KnowledgeCategoryView,
 } from "@/lib/knowledge-common";
 
 export function AdminKnowledgeArticlePage({ slug }: { slug: string }) {
@@ -63,6 +65,9 @@ export function KnowledgeArticleShell({
 }) {
   const [article, setArticle] = useState<KnowledgeArticleView | null>(null);
   const [articles, setArticles] = useState<KnowledgeArticleSummary[]>([]);
+  const [categories, setCategories] = useState<KnowledgeCategoryView[]>(
+    builtInKnowledgeCategories()
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -73,11 +78,13 @@ export function KnowledgeArticleShell({
     Promise.all([
       api.getArticle(slug),
       api.listArticles().catch(() => [] as KnowledgeArticleSummary[]),
+      api.listCategories().catch(() => builtInKnowledgeCategories()),
     ])
-      .then(([nextArticle, list]) => {
+      .then(([nextArticle, list, nextCategories]) => {
         if (cancelled) return;
         setArticle(nextArticle);
         setArticles(list);
+        setCategories(nextCategories);
       })
       .catch((err) => {
         console.error(err);
@@ -150,7 +157,13 @@ export function KnowledgeArticleShell({
     );
   }
 
-  const nav = <KnowledgeNav articles={articles} activeSlug={article.slug} />;
+  const nav = (
+    <KnowledgeNav
+      articles={articles}
+      activeSlug={article.slug}
+      categories={categories}
+    />
+  );
   const tocNav = <KnowledgeToc items={toc} />;
 
   return (
@@ -160,7 +173,7 @@ export function KnowledgeArticleShell({
         <p className="kb-print-brand">Deep Dive Brewing Co — Knowledge Base</p>
         <h1>{article.title}</h1>
         <p className="kb-print-meta">
-          {knowledgeCategoryLabel(article.category)} ·{" "}
+          {knowledgeCategoryLabel(article.category, categories)} ·{" "}
           {knowledgeDocumentTypeLabel(article.documentType)} · Version{" "}
           {article.version > 0 ? article.version : "—"} · Last updated{" "}
           {formatAdminDate(article.updatedAt)}
@@ -239,7 +252,7 @@ export function KnowledgeArticleShell({
               <li aria-hidden="true">
                 <ChevronRight className="inline h-3.5 w-3.5" />
               </li>
-              <li>{knowledgeCategoryLabel(article.category)}</li>
+              <li>{knowledgeCategoryLabel(article.category, categories)}</li>
               <li aria-hidden="true">
                 <ChevronRight className="inline h-3.5 w-3.5" />
               </li>
@@ -270,7 +283,7 @@ export function KnowledgeArticleShell({
               <span className="rounded-full border border-ink/20 px-2 py-0.5 font-medium">
                 {knowledgeDocumentTypeLabel(article.documentType)}
               </span>
-              <span>{knowledgeCategoryLabel(article.category)}</span>
+              <span>{knowledgeCategoryLabel(article.category, categories)}</span>
               <span>
                 {article.version > 0 ? `v${article.version}` : "Unpublished"}
               </span>

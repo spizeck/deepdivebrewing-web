@@ -5,9 +5,12 @@ import {
   isKnowledgeAttachmentName,
   isKnowledgeImageAttachment,
   isKnowledgeSlug,
+  KNOWLEDGE_UNCATEGORIZED,
+  knowledgeCategoryLabel,
   knowledgeDocumentTitle,
   knowledgeMarkdownReferencesAttachment,
   normalizeTags,
+  parseKnowledgeCategoryInput,
   parseKnowledgeInput,
   searchKnowledgeArticles,
   serializeKnowledgeArticle,
@@ -87,7 +90,7 @@ describe("parseKnowledgeInput", () => {
   it("rejects missing title, bad slug, bad category, empty body", () => {
     assert.strictEqual(parseKnowledgeInput({ ...valid, title: " " }).ok, false);
     assert.strictEqual(parseKnowledgeInput({ ...valid, slug: "Bad Slug" }).ok, false);
-    assert.strictEqual(parseKnowledgeInput({ ...valid, category: "nope" }).ok, false);
+    assert.strictEqual(parseKnowledgeInput({ ...valid, category: "Invalid Category" }).ok, false);
     assert.strictEqual(parseKnowledgeInput({ ...valid, documentType: "memo" }).ok, false);
     assert.strictEqual(parseKnowledgeInput({ ...valid, bodyMarkdown: "  " }).ok, false);
     assert.strictEqual(parseKnowledgeInput("nope").ok, false);
@@ -134,7 +137,52 @@ describe("serializeKnowledgeArticle", () => {
     assert.strictEqual(view.status, "draft");
     assert.strictEqual(view.version, 0);
     assert.strictEqual(view.title, "");
+    assert.strictEqual(view.category, KNOWLEDGE_UNCATEGORIZED);
+    assert.strictEqual(view.documentType, "reference");
     assert.deepStrictEqual(view.tags, []);
+  });
+});
+
+describe("knowledge categories", () => {
+  it("uses current built-in operational labels for legacy slugs", () => {
+    assert.strictEqual(knowledgeCategoryLabel("brewery-operations"), "General Operations");
+    assert.strictEqual(knowledgeCategoryLabel("equipment"), "Equipment & Maintenance");
+    assert.strictEqual(knowledgeCategoryLabel("safety"), "Health & Safety");
+    assert.strictEqual(knowledgeCategoryLabel(KNOWLEDGE_UNCATEGORIZED), "Uncategorized");
+  });
+
+  it("prefers managed custom labels and humanizes unknown legacy slugs", () => {
+    assert.strictEqual(
+      knowledgeCategoryLabel("cellar-fermentation", [
+        { slug: "cellar-fermentation", label: "Cellar", builtIn: false },
+      ]),
+      "Cellar"
+    );
+    assert.strictEqual(knowledgeCategoryLabel("legacy-manual-entry"), "Legacy Manual Entry");
+  });
+
+  it("validates managed category input", () => {
+    const parsed = parseKnowledgeCategoryInput({
+      slug: "quality-control",
+      label: " Quality Control ",
+    });
+    assert.ok(parsed.ok);
+    assert.deepStrictEqual(parsed.input, {
+      slug: "quality-control",
+      label: "Quality Control",
+    });
+    assert.strictEqual(
+      parseKnowledgeCategoryInput({ slug: KNOWLEDGE_UNCATEGORIZED, label: "X" }).ok,
+      false
+    );
+    assert.strictEqual(
+      parseKnowledgeCategoryInput({ slug: "Bad Slug", label: "X" }).ok,
+      false
+    );
+    assert.strictEqual(
+      parseKnowledgeCategoryInput({ slug: "valid-slug", label: " " }).ok,
+      false
+    );
   });
 });
 
