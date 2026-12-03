@@ -43,6 +43,7 @@ import {
   KNOWLEDGE_DOCUMENT_TYPES,
   knowledgeCategoryLabel,
   knowledgeDocumentTypeLabel,
+  normalizeTags,
   sameKnowledgeArticleInput,
   slugifyKnowledgeTitle,
   type KnowledgeArticleInput,
@@ -87,15 +88,12 @@ function draftFromArticle(article: KnowledgeArticleView): DraftState {
 
 function toInput(draft: DraftState): KnowledgeArticleInput {
   return {
-    title: draft.title,
-    slug: draft.slug,
-    summary: draft.summary,
+    title: draft.title.trim(),
+    slug: draft.slug.trim().toLowerCase(),
+    summary: draft.summary.trim(),
     category: draft.category,
     documentType: draft.documentType,
-    tags: draft.tagsCsv
-      .split(",")
-      .map((t) => t.trim())
-      .filter(Boolean),
+    tags: normalizeTags(draft.tagsCsv.split(",")),
     bodyMarkdown: draft.bodyMarkdown,
   };
 }
@@ -260,7 +258,7 @@ export function KnowledgeEditor({
       const next = { ...prev, [key]: value };
       // Auto-suggest the slug from the title while creating, until the author
       // edits the slug field directly.
-      if (key === "title" && isNew && !slugTouchedRef.current) {
+      if (key === "title" && isNew && !savedArticle && !slugTouchedRef.current) {
         next.slug = slugifyKnowledgeTitle(value as string);
       }
       return next;
