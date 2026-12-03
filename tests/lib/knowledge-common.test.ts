@@ -258,6 +258,21 @@ describe("searchKnowledgeArticles", () => {
     assert.strictEqual(results[0].article.slug, "tour-checklist");
   });
 
+  it("uses managed labels in search and handles object-prototype slugs safely", () => {
+    const renamed = searchKnowledgeArticles(
+      [article({ slug: "renamed-tours", category: "tours" })],
+      "visitor experiences",
+      [{ slug: "tours", label: "Visitor Experiences", builtIn: false }]
+    );
+    assert.strictEqual(renamed[0]?.article.slug, "renamed-tours");
+
+    const constructorHits = searchKnowledgeArticles(
+      [article({ slug: "constructor-hit", category: "constructor" })],
+      "constructor"
+    );
+    assert.strictEqual(constructorHits[0]?.article.slug, "constructor-hit");
+  });
+
   it("returns empty for blank or unmatched queries", () => {
     assert.deepStrictEqual(searchKnowledgeArticles(corpus, ""), []);
     assert.deepStrictEqual(searchKnowledgeArticles(corpus, "zzzzz"), []);
