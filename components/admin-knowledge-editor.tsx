@@ -114,17 +114,22 @@ function publishRequestStorageKey(slug: string): string {
 // never leaves the browser.
 function readStoredPublishRequestId(
   key: string,
-  input: KnowledgeArticleInput
+  input: KnowledgeArticleInput | null
 ): string | null {
   try {
     const raw = window.sessionStorage.getItem(key);
     if (!raw) return null;
     const stored = JSON.parse(raw) as Partial<StoredPublishRequest>;
+    const inputMatches =
+      stored.input === null
+        ? input === null
+        : stored.input !== undefined &&
+          input !== null &&
+          sameKnowledgeArticleInput(stored.input, input);
     if (
       typeof stored.clientRequestId === "string" &&
       KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN.test(stored.clientRequestId) &&
-      (stored.input === null ||
-        (stored.input && sameKnowledgeArticleInput(stored.input, input)))
+      inputMatches
     ) {
       return stored.clientRequestId;
     }
@@ -445,13 +450,13 @@ export function KnowledgeEditor({
     publishInFlightRef.current = true;
     const submittedInput = toInput(draft);
     const requestKey = publishRequestStorageKey(slug ?? submittedInput.slug);
+    const publishInput = dirty ? submittedInput : null;
     if (!publishRequestIdRef.current) {
       publishRequestIdRef.current =
-        readStoredPublishRequestId(requestKey, submittedInput) ??
+        readStoredPublishRequestId(requestKey, publishInput) ??
         crypto.randomUUID();
     }
     const clientRequestId = publishRequestIdRef.current;
-    const publishInput = dirty ? submittedInput : null;
     writeStoredPublishRequestId(requestKey, clientRequestId, publishInput);
     setBusy("publish");
     setStatusMessage("");
