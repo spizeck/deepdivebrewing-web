@@ -18,10 +18,13 @@ is enforced private server-side, not just hidden from navigation.
    - **Title** — the display name. The slug is suggested from it.
    - **Slug** — the URL identifier (lowercase, hyphens). Set once; it cannot
      be changed after the article is created.
-   - **Category** — one of the fixed categories (Brewery Operations,
-     Brewing, Cleaning & Sanitation, Packaging, Equipment, Tours,
-     Sales & Distribution, Accounting, Safety, Admin / IT).
-   - **Document type** — SOP, Checklist, Reference, or Policy.
+   - **Category** — choose a managed category, or leave the article
+     Uncategorized until it is classified. Initial categories include Brewing,
+     Cellar & Fermentation, Cleaning & Sanitation, Packaging,
+     Equipment & Maintenance, Quality Control, Health & Safety, and General
+     Operations, plus legacy categories kept for existing articles.
+   - **Document type** — SOP, Quick Reference, Checklist, General Reference,
+     or Policy.
    - **Summary** — one line shown in lists and under the title.
    - **Tags** — comma-separated; used by search.
 3. Write the body in Markdown in the **Write** tab. Switch to **Preview** at
@@ -31,6 +34,20 @@ is enforced private server-side, not just hidden from navigation.
 
 Every field is saved as plain readable Markdown — no deploy is needed to
 publish or update an article.
+
+## Managing categories
+
+Open **Manage categories** on the Knowledge Base landing page to add, rename,
+or delete categories. Category names are editable; the slug is stable once
+created. A category cannot be deleted while any article uses it, so category
+management cannot orphan articles. Uncategorized remains available for legacy
+or not-yet-classified articles but is not itself a managed category.
+
+When classifying an existing article, use **Save classification only** in the
+editor. That stores just the category and document type without publishing
+content, changing publication state, incrementing the version, or creating a
+revision. The normal **Save draft** and **Publish** actions keep their
+existing revision behavior.
 
 ## Markdown quick reference
 
@@ -120,7 +137,12 @@ the intended way to produce a clean copy for external contacts:
 ## Finding things
 
 - The landing page search covers title, summary, tags, category, and body
-  text.
+  text. Search results combine with the category and type filters.
+- Articles are grouped by category and sorted alphabetically by default. Use
+  the view control for a flat **All articles** list, or switch sorting to
+  **Recently updated**.
+- Article rows show a subtle document-type label, category, status, and
+  update time. Empty search/filter states explain what to change.
 - On an article, the left rail lists every article grouped by category; the
   right rail is a clickable table of contents generated from the article's
   headings. On mobile both collapse into "Browse Knowledge Base" and
@@ -132,9 +154,9 @@ the intended way to produce a clean copy for external contacts:
   the same custom-claims + active `adminUsers` record check as the rest of
   the admin area, enforced by `requireAdminActor` on every
   `/api/admin/knowledge*` call.
-- The `knowledgeArticles` collection (and its `versions` subcollection) is
-  deny-all to client access in `firestore.rules`; all reads and writes go
-  through the server routes.
+- The `knowledgeArticles` collection (and its `versions` subcollection) and
+  the `knowledgeCategories` collection are deny-all to client access in
+  `firestore.rules`; all reads and writes go through the server routes.
 - `knowledge/` Storage objects are excluded from the bucket's public-read
   rule and limited to active admins in `storage.rules`.
 - All Knowledge Base routes are `noindex`, excluded from `robots.txt` and

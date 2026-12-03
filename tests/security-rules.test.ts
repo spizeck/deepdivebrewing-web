@@ -181,9 +181,9 @@ describe("firestore.rules", () => {
 
   it("keeps knowledgeArticles and its versions fully server-side (Issue #201)", () => {
     const start = rules.indexOf("match /knowledgeArticles/{articleId}");
-    const end = rules.indexOf("match /adminAuditLogs/{logId}", start);
+    const end = rules.indexOf("match /knowledgeCategories/{categoryId}", start);
     assert.ok(start > -1, "Expected the knowledgeArticles deny-all match");
-    assert.ok(end > start, "Expected adminAuditLogs match after knowledgeArticles");
+    assert.ok(end > start, "Expected knowledgeCategories match after knowledgeArticles");
     const section = rules.slice(start, end);
     assert.ok(
       section.includes("allow read, write: if false"),
@@ -197,6 +197,17 @@ describe("firestore.rules", () => {
     assert.ok(
       section.slice(versionsStart).includes("allow read, write: if false"),
       "Expected the versions subcollection to deny all client access"
+    );
+  });
+
+  it("keeps knowledgeCategories fully server-side (Issue #253)", () => {
+    const start = rules.indexOf("match /knowledgeCategories/{categoryId}");
+    const end = rules.indexOf("match /adminAuditLogs/{logId}", start);
+    assert.ok(start > -1, "Expected the knowledgeCategories deny-all match");
+    assert.ok(end > start, "Expected adminAuditLogs match after knowledgeCategories");
+    assert.ok(
+      rules.slice(start, end).includes("allow read, write: if false"),
+      "Expected knowledgeCategories to deny all client access"
     );
   });
 });

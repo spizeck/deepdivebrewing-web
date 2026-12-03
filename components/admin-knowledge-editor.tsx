@@ -38,9 +38,10 @@ import {
   type KnowledgeApiUser,
 } from "@/lib/knowledge-client";
 import {
-  KNOWLEDGE_CATEGORIES,
+  builtInKnowledgeCategories,
   KNOWLEDGE_CLIENT_REQUEST_ID_PATTERN,
   KNOWLEDGE_DOCUMENT_TYPES,
+  KNOWLEDGE_UNCATEGORIZED,
   knowledgeCategoryLabel,
   knowledgeDocumentTypeLabel,
   normalizeTags,
@@ -49,6 +50,7 @@ import {
   type KnowledgeArticleInput,
   type KnowledgeArticleView,
   type KnowledgeCategory,
+  type KnowledgeCategoryView,
   type KnowledgeDocumentType,
 } from "@/lib/knowledge-common";
 
@@ -68,7 +70,7 @@ const EMPTY_DRAFT: DraftState = {
   title: "",
   slug: "",
   summary: "",
-  category: "brewery-operations",
+  category: KNOWLEDGE_UNCATEGORIZED,
   documentType: "sop",
   tagsCsv: "",
   bodyMarkdown: "",
@@ -95,6 +97,18 @@ function toInput(draft: DraftState): KnowledgeArticleInput {
     documentType: draft.documentType,
     tags: normalizeTags(draft.tagsCsv.split(",")),
     bodyMarkdown: draft.bodyMarkdown,
+  };
+}
+
+function inputFromArticle(article: KnowledgeArticleView): KnowledgeArticleInput {
+  return {
+    title: article.title,
+    slug: article.slug,
+    summary: article.summary,
+    category: article.category,
+    documentType: article.documentType,
+    tags: [...article.tags],
+    bodyMarkdown: article.bodyMarkdown,
   };
 }
 
@@ -194,6 +208,8 @@ function KnowledgeEditorWithApi({
 
 type EditorMode = "write" | "preview";
 
+const FALLBACK_CATEGORIES: KnowledgeCategoryView[] = builtInKnowledgeCategories();
+
 export function KnowledgeEditor({
   api,
   slug,
@@ -208,17 +224,23 @@ export function KnowledgeEditor({
   const publishRequestRef = useRef<StoredPublishRequest | null>(null);
   const publishInFlightRef = useRef(false);
   const saveInFlightRef = useRef(false);
+  const classifyInFlightRef = useRef(false);
   const draftRef = useRef<DraftState>(EMPTY_DRAFT);
 
   const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
+  const [categories, setCategories] = useState<KnowledgeCategoryView[]>(
+    FALLBACK_CATEGORIES
+  );
   const [savedArticle, setSavedArticle] = useState<KnowledgeArticleView | null>(
     null
   );
-  const [loading, setLoading] = useState(Boolean(slug));
+  const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
   const [mode, setMode] = useState<EditorMode>("write");
-  const [busy, setBusy] = useState<"" | "save" | "publish" | "archive">("");
+  const [busy, setBusy] = useState<
+    "" | "save" | "publish" | "archive" | "classify"
+  >("");
   const [dirty, setDirty] = useState(false);
   const [attachmentsOpen, setAttachmentsOpen] = useState(false);
 
@@ -229,14 +251,21 @@ export function KnowledgeEditor({
   }, [draft]);
 
   useEffect(() => {
-    if (!slug) return;
     let cancelled = false;
-    api
-      .getArticle(slug)
-      .then((article) => {
+    Promise.all([
+      slug ? api.getArticle(slug) : Promise.resolve(null),
+      api.listCategories().catch((error) => {
+        console.error(error);
+        return FALLBACK_CATEGORIES;
+      }),
+    ])
+      .then(([article, nextCategories]) => {
         if (cancelled) return;
-        setSavedArticle(article);
-        setDraft(draftFromArticle(article));
+        setCategories(nextCategories);
+        if (article) {
+          setSavedArticle(article);
+          setDraft(draftFromArticle(article));
+        }
       })
       .catch((error) => {
         console.error(error);
@@ -535,6 +564,38 @@ export function KnowledgeEditor({
     }
   }
 
+  async function handleSaveClassification() {
+    if (!savedArticle || classifyInFlightRef.current) return;
+    classifyInFlightRef.current = true;
+    setBusy("classify");
+    setStatusMessage("");
+    try {
+      const article = await api.updateClassification(savedArticle.slug, {
+        category: draft.category,
+        documentType: draft.documentType,
+      });
+      setSavedArticle(article);
+      setDirty(
+        !sameKnowledgeArticleInput(
+          toInput(draftRef.current),
+          inputFromArticle(article)
+        )
+      );
+      setStatusMessage(
+        "Classification saved without publishing or creating a revision."
+      );
+    } catch (error) {
+      setStatusMessage(
+        error instanceof KnowledgeApiError
+          ? error.message
+          : "Failed to save classification."
+      );
+    } finally {
+      classifyInFlightRef.current = false;
+      setBusy("");
+    }
+  }
+
   async function handleArchive() {
     if (!savedArticle) return;
     if (
@@ -613,6 +674,11 @@ export function KnowledgeEditor({
   const viewHref = savedArticle
     ? `/admin/knowledge/${savedArticle.slug}`
     : "/admin/knowledge";
+  const classificationDirty = Boolean(
+    savedArticle &&
+      (draft.category !== savedArticle.category ||
+        draft.documentType !== savedArticle.documentType)
+  );
 
   return (
     <div className="space-y-5">
@@ -731,11 +797,18 @@ export function KnowledgeEditor({
               update("category", e.target.value as KnowledgeCategory)
             }
           >
-            {KNOWLEDGE_CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {knowledgeCategoryLabel(category)}
+            <option value={KNOWLEDGE_UNCATEGORIZED}>Uncategorized</option>
+            {categories.map((category) => (
+              <option key={category.slug} value={category.slug}>
+                {category.label}
               </option>
             ))}
+            {draft.category !== KNOWLEDGE_UNCATEGORIZED &&
+              !categories.some((category) => category.slug === draft.category) && (
+                <option value={draft.category}>
+                  {knowledgeCategoryLabel(draft.category)}
+                </option>
+              )}
           </select>
         </label>
         <label className="text-sm">
@@ -756,6 +829,23 @@ export function KnowledgeEditor({
           </select>
         </label>
       </div>
+
+      {savedArticle && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy !== "" || !classificationDirty}
+            onClick={handleSaveClassification}
+          >
+            {busy === "classify" ? "Saving classification…" : "Save classification only"}
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Updates category and type without publishing or creating a revision.
+          </p>
+        </div>
+      )}
 
       <label className="block text-sm">
         <span className="mb-1 block font-medium">Summary</span>

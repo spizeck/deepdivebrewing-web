@@ -4,12 +4,15 @@ import {
   type KnowledgeVersionListItem,
 } from "@/lib/knowledge-client";
 import {
+  KNOWLEDGE_CATEGORY_DEFINITIONS,
   knowledgeMarkdownReferencesAttachment,
   sameKnowledgeArticleInput,
   searchKnowledgeArticles,
+  sortKnowledgeCategories,
   toKnowledgeSummary,
   type KnowledgeArticleInput,
   type KnowledgeArticleView,
+  type KnowledgeCategoryView,
   type KnowledgeVersionView,
 } from "@/lib/knowledge-common";
 
@@ -127,10 +130,22 @@ export function buildFixtureArticles(): KnowledgeArticleView[] {
     ),
     fixtureArticle(
       {
+        title: "Example Quick Reference: Gravity Corrections",
+        slug: "example-gravity-corrections",
+        summary: "Placeholder quick reference for brew-day correction values.",
+        category: "brewing",
+        documentType: "quick-reference",
+        tags: ["example", "gravity"],
+        bodyMarkdown: "## Corrections\n\nPlaceholder reference values.\n",
+      },
+      { updatedAt: new Date(now - 3 * 86400000).toISOString() }
+    ),
+    fixtureArticle(
+      {
         title: "Example Draft Reference",
         slug: "example-draft-reference",
         summary: "Unpublished draft visible to admins only.",
-        category: "safety",
+        category: "uncategorized",
         documentType: "reference",
         tags: [],
         bodyMarkdown: "## Placeholder\n\nDraft body text.\n",
@@ -199,6 +214,9 @@ interface FixtureAttachment {
 
 export function createFixtureKnowledgeApi(): KnowledgeApi {
   const articles = buildFixtureArticles();
+  const categories: KnowledgeCategoryView[] = KNOWLEDGE_CATEGORY_DEFINITIONS.map(
+    (category) => ({ ...category, builtIn: true })
+  );
   const versions = new Map<string, FixtureVersion[]>(
     articles.map((article) => [article.slug, initialFixtureVersions(article)])
   );
@@ -232,7 +250,49 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
   return {
     listArticles: async () => articles.map(toKnowledgeSummary),
     searchArticles: async (queryText) =>
-      searchKnowledgeArticles(articles, queryText),
+      searchKnowledgeArticles(articles, queryText, categories),
+    listCategories: async () => sortKnowledgeCategories(categories),
+    createCategory: async (input) => {
+      if (categories.some((category) => category.slug === input.slug)) {
+        throw new KnowledgeApiError(
+          `A category with slug "${input.slug}" already exists.`,
+          409
+        );
+      }
+      const category = { ...input, builtIn: false };
+      categories.push(category);
+      return category;
+    },
+    updateCategory: async (slug, input) => {
+      const index = categories.findIndex((category) => category.slug === slug);
+      if (index === -1) throw new KnowledgeApiError("Category not found.", 404);
+      categories[index] = { ...categories[index], label: input.label };
+      return categories[index];
+    },
+    deleteCategory: async (slug) => {
+      if (articles.some((article) => article.category === slug)) {
+        throw new KnowledgeApiError(
+          "This category is still used by at least one article.",
+          409
+        );
+      }
+      const index = categories.findIndex((category) => category.slug === slug);
+      if (index === -1) throw new KnowledgeApiError("Category not found.", 404);
+      categories.splice(index, 1);
+    },
+    updateClassification: async (slug, input) => {
+      const index = articles.findIndex((article) => article.slug === slug);
+      if (index === -1) throw new Error("Article not found.");
+      const article: KnowledgeArticleView = {
+        ...articles[index],
+        category: input.category,
+        documentType: input.documentType,
+        updatedAt: new Date().toISOString(),
+        updatedBy: actor,
+      };
+      articles[index] = article;
+      return article;
+    },
     getArticle: async (slug) => {
       const found = articles.find((a) => a.slug === slug);
       if (!found) throw new Error("Article not found.");

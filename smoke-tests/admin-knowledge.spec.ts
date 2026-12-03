@@ -34,10 +34,82 @@ test("landing shows search, categories, articles, and the create action", async 
   ).toBeVisible();
   await expect(page.getByLabel("Search the Knowledge Base")).toBeVisible();
   // Category section and a fixture article render.
-  const category = page.getByRole("region", { name: "Brewery Operations" });
+  const category = page.getByRole("region", { name: "General Operations" });
   await expect(
     category.getByRole("link", { name: /Example SOP/ })
   ).toBeVisible();
+  await expect(page.getByLabel("Filter by category")).toBeVisible();
+  await expect(page.getByLabel("Filter by article type")).toBeVisible();
+  await expect(page.getByLabel("Sort articles")).toBeVisible();
+  await expect(page.getByLabel("Article view")).toBeVisible();
+});
+
+test("category and type filters combine with search, sorting, and all-articles view", async ({
+  page,
+}) => {
+  await page.goto(FIXTURE);
+
+  await page.getByLabel("Search the Knowledge Base").fill("opening");
+  await page.getByLabel("Filter by category").selectOption("$tours");
+  await expect(
+    page.getByRole("link", { name: /Example Checklist/ })
+  ).toBeVisible();
+
+  await page.getByLabel("Filter by category").selectOption("$brewing");
+  await expect(
+    page.getByText("No articles match the current search and filters.")
+  ).toBeVisible();
+
+  await page.getByLabel("Search the Knowledge Base").fill("");
+  await page.getByLabel("Filter by article type").selectOption("quick-reference");
+  await expect(
+    page.getByRole("link", { name: /Gravity Corrections/ })
+  ).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: /Example SOP/ })
+  ).toBeHidden();
+
+  await page.getByLabel("Filter by article type").selectOption("all");
+  await page.getByLabel("Filter by category").selectOption("all");
+  await page.getByLabel("Article view").selectOption("all");
+  const allArticles = page.getByRole("region", { name: "All articles" });
+  await expect(allArticles).toBeVisible();
+  await expect(
+    allArticles.getByRole("link", { name: /Example Draft Reference/ })
+  ).toBeVisible();
+});
+
+test("category manager adds and deletes unused categories and protects in-use categories", async ({
+  page,
+}) => {
+  await page.goto(FIXTURE);
+  await page.locator("summary", { hasText: "Manage categories" }).click();
+
+  await page.getByPlaceholder("New category name").fill("Water Quality");
+  await page.getByRole("button", { name: "Add category" }).click();
+  await expect(page.getByText("Added Water Quality.")).toBeVisible();
+  await expect(
+    page.getByLabel("Category name for water-quality")
+  ).toHaveValue("Water Quality");
+
+  const toursRow = page.locator("li", {
+    has: page.getByLabel("Category name for tours"),
+  });
+  await toursRow.getByRole("button", { name: "Delete" }).click();
+  await toursRow.getByRole("button", { name: "Confirm delete" }).click();
+  await expect(
+    page.getByText("This category is still used by at least one article.")
+  ).toBeVisible();
+
+  const waterRow = page.locator("li", {
+    has: page.getByLabel("Category name for water-quality"),
+  });
+  await waterRow.getByRole("button", { name: "Delete" }).click();
+  await waterRow.getByRole("button", { name: "Confirm delete" }).click();
+  await expect(page.getByText("Deleted Water Quality.")).toBeVisible();
+  await expect(
+    page.getByLabel("Category name for water-quality")
+  ).toHaveCount(0);
 });
 
 test("landing search filters articles via the API seam", async ({ page }) => {
@@ -175,6 +247,28 @@ test("editor renders fields, toolbar, and live preview", async ({ page }) => {
   // Preview tab renders the same component as the published view.
   await page.getByRole("tab", { name: "Preview" }).click();
   await expect(page.locator(".kb-prose .kb-callout-warning")).toBeVisible();
+});
+
+test("editor can save classification without publishing or creating a revision", async ({
+  page,
+}) => {
+  await page.goto(`${FIXTURE}?view=edit`);
+  await waitForAnimations(page);
+
+  await page.getByLabel("Category").selectOption("quality-control");
+  await page.getByLabel("Document type").selectOption("quick-reference");
+  await page.getByRole("button", { name: "Save classification only" }).click();
+
+  await expect(
+    page.getByRole("status").filter({
+      hasText: "Classification saved without publishing or creating a revision.",
+    })
+  ).toBeVisible();
+  await expect(page.getByLabel("Category")).toHaveValue("quality-control");
+  await expect(page.getByLabel("Document type")).toHaveValue("quick-reference");
+  await expect(
+    page.getByRole("button", { name: "Save classification only" })
+  ).toBeDisabled();
 });
 
 test("save-and-publish increments the fixture article by exactly one version", async ({
