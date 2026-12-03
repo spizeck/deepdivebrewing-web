@@ -191,6 +191,8 @@ export function KnowledgeEditor({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const slugTouchedRef = useRef(false);
   const publishRequestIdRef = useRef<string | null>(null);
+  const publishInFlightRef = useRef(false);
+  const saveInFlightRef = useRef(false);
   const draftRef = useRef<DraftState>(EMPTY_DRAFT);
 
   const [draft, setDraft] = useState<DraftState>(EMPTY_DRAFT);
@@ -412,6 +414,8 @@ export function KnowledgeEditor({
   }
 
   async function handleSave() {
+    if (saveInFlightRef.current) return;
+    saveInFlightRef.current = true;
     setBusy("save");
     setStatusMessage("");
     try {
@@ -427,11 +431,14 @@ export function KnowledgeEditor({
         router.replace(`/admin/knowledge/${article.slug}/edit`);
       }
     } finally {
+      saveInFlightRef.current = false;
       setBusy("");
     }
   }
 
   async function handlePublish() {
+    if (publishInFlightRef.current) return;
+    publishInFlightRef.current = true;
     const submittedInput = toInput(draft);
     const requestKey = publishRequestStorageKey(slug ?? submittedInput.slug);
     if (!publishRequestIdRef.current) {
@@ -494,6 +501,7 @@ export function KnowledgeEditor({
           : "Failed to publish."
       );
     } finally {
+      publishInFlightRef.current = false;
       setBusy("");
     }
   }
