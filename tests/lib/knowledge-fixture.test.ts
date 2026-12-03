@@ -38,4 +38,15 @@ describe("knowledge fixture attachment references", () => {
       /still referenced by the article or a saved version/
     );
   });
+
+  it("does not let restored article edits mutate immutable snapshots", async () => {
+    const fixture = createFixtureKnowledgeApi();
+    const before = await fixture.getVersion("example-sop", "v001");
+    const restored = await fixture.restoreVersion("example-sop", "v001");
+
+    restored.tags.push("mutated");
+
+    const after = await fixture.getVersion("example-sop", "v001");
+    assert.deepStrictEqual(after.snapshot.tags, before.snapshot.tags);
+  });
 });

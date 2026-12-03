@@ -407,7 +407,7 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
       }
       const article: KnowledgeArticleView = {
         ...current,
-        ...stored.snapshot,
+        ...fixtureSnapshot(stored.snapshot),
         version,
         updatedAt: timestamp,
         updatedBy: actor,
