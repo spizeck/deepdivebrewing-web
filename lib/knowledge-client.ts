@@ -137,14 +137,14 @@ export function createKnowledgeApi(user: KnowledgeApiUser): KnowledgeApi {
     listCategories: async () => {
       const data = await request<{ categories: KnowledgeCategoryView[] }>(
         user,
-        "/api/admin/knowledge/categories"
+        "/api/admin/knowledge-categories"
       );
       return data.categories;
     },
     createCategory: async (input) => {
       const data = await request<{ category: KnowledgeCategoryView }>(
         user,
-        "/api/admin/knowledge/categories",
+        "/api/admin/knowledge-categories",
         { method: "POST", body: JSON.stringify(input) }
       );
       return data.category;
@@ -152,7 +152,7 @@ export function createKnowledgeApi(user: KnowledgeApiUser): KnowledgeApi {
     updateCategory: async (slug, input) => {
       const data = await request<{ category: KnowledgeCategoryView }>(
         user,
-        `/api/admin/knowledge/categories/${encodeURIComponent(slug)}`,
+        `/api/admin/knowledge-categories/${encodeURIComponent(slug)}`,
         { method: "PUT", body: JSON.stringify(input) }
       );
       return data.category;
@@ -160,7 +160,7 @@ export function createKnowledgeApi(user: KnowledgeApiUser): KnowledgeApi {
     deleteCategory: async (slug) => {
       await request(
         user,
-        `/api/admin/knowledge/categories/${encodeURIComponent(slug)}`,
+        `/api/admin/knowledge-categories/${encodeURIComponent(slug)}`,
         { method: "DELETE" }
       );
     },

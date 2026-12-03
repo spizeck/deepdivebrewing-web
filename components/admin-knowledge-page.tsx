@@ -228,7 +228,10 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
 
     return base
       .filter(({ article }) => {
-        if (categoryFilter !== "all" && article.category !== categoryFilter) {
+        if (
+          categoryFilter !== "all" &&
+          article.category !== categoryFilter.slice(1)
+        ) {
           return false;
         }
         if (typeFilter !== "all" && article.documentType !== typeFilter) {
@@ -304,9 +307,9 @@ export function KnowledgeLanding({ api }: { api: KnowledgeApi }) {
           onChange={(event) => setCategoryFilter(event.target.value)}
         >
           <option value="all">All categories</option>
-          <option value={KNOWLEDGE_UNCATEGORIZED}>Uncategorized</option>
+          <option value={`$${KNOWLEDGE_UNCATEGORIZED}`}>Uncategorized</option>
           {categoryOptions.map((category) => (
-            <option key={category.slug} value={category.slug}>
+            <option key={category.slug} value={`$${category.slug}`}>
               {category.label}
             </option>
           ))}

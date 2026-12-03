@@ -50,12 +50,12 @@ test("category and type filters combine with search, sorting, and all-articles v
   await page.goto(FIXTURE);
 
   await page.getByLabel("Search the Knowledge Base").fill("opening");
-  await page.getByLabel("Filter by category").selectOption("tours");
+  await page.getByLabel("Filter by category").selectOption("$tours");
   await expect(
     page.getByRole("link", { name: /Example Checklist/ })
   ).toBeVisible();
 
-  await page.getByLabel("Filter by category").selectOption("brewing");
+  await page.getByLabel("Filter by category").selectOption("$brewing");
   await expect(
     page.getByText("No articles match the current search and filters.")
   ).toBeVisible();

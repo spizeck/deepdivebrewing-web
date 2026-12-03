@@ -280,7 +280,8 @@ export async function searchKnowledge(
 ): Promise<KnowledgeSearchHit[]> {
   const snap = await collection().limit(SEARCH_SCAN_LIMIT).get();
   const articles = snap.docs.map((d) => serializeKnowledgeArticle(d.data()));
-  return searchKnowledgeArticles(articles, queryText);
+  const categories = await listKnowledgeCategories();
+  return searchKnowledgeArticles(articles, queryText, categories);
 }
 
 export async function getKnowledgeArticle(
@@ -346,6 +347,7 @@ export async function updateKnowledgeArticle(
   await requireActiveArticleCategory(input);
   const ref = collection().doc(slug);
   const now = Date.now();
+  const categories = await listKnowledgeCategories();
 
   await getFirebaseAdminDb().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
@@ -387,6 +389,7 @@ export async function updateKnowledgeClassification(
   input: KnowledgeClassificationInput,
   actor: KnowledgeActorRef
 ): Promise<KnowledgeArticleView> {
+  if (!isKnowledgeSlug(slug)) throw new KnowledgeNotFoundError(slug);
   await requireActiveKnowledgeCategory(input.category);
   const ref = collection().doc(slug);
   const snap = await ref.get();
@@ -528,6 +531,7 @@ export async function restoreKnowledgeVersion(
     .collection(KNOWLEDGE_VERSIONS_SUBCOLLECTION)
     .doc(versionIdParam);
   const now = Date.now();
+  const categories = await listKnowledgeCategories();
 
   await getFirebaseAdminDb().runTransaction(async (tx) => {
     const [articleSnap, versionSnap] = await Promise.all([
@@ -545,7 +549,17 @@ export async function restoreKnowledgeVersion(
     if (!parsed.ok) {
       throw new KnowledgeError("Stored revision is invalid.", 500);
     }
-    const input = { ...parsed.input, slug };
+    const categoryIsActive = categories.some(
+      (category) => category.slug === parsed.input.category
+    );
+    const input = {
+      ...parsed.input,
+      slug,
+      category:
+        parsed.input.category === KNOWLEDGE_UNCATEGORIZED || categoryIsActive
+          ? parsed.input.category
+          : KNOWLEDGE_UNCATEGORIZED,
+    };
 
     if (current.status === "published") {
       const nextVersion = (current.version ?? 0) + 1;

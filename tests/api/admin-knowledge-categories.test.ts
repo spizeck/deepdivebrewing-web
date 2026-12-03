@@ -99,18 +99,18 @@ beforeEach(() => {
   calls.length = 0;
 });
 
-describe("GET/POST /api/admin/knowledge/categories", () => {
+describe("GET/POST /api/admin/knowledge-categories", () => {
   it("rejects unauthenticated category reads and writes", async () => {
-    const listRoute = await import("@/app/api/admin/knowledge/categories/route");
+    const listRoute = await import("@/app/api/admin/knowledge-categories/route");
     assert.strictEqual(
-      (await listRoute.GET(req("/api/admin/knowledge/categories", "GET", undefined, false))).status,
+      (await listRoute.GET(req("/api/admin/knowledge-categories", "GET", undefined, false))).status,
       401
     );
     assert.strictEqual(
       (
         await listRoute.POST(
           req(
-            "/api/admin/knowledge/categories",
+            "/api/admin/knowledge-categories",
             "POST",
             { slug: "water-quality", label: "Water Quality" },
             false
@@ -123,15 +123,15 @@ describe("GET/POST /api/admin/knowledge/categories", () => {
   });
 
   it("lists and creates categories through the authorized data layer", async () => {
-    const route = await import("@/app/api/admin/knowledge/categories/route");
-    const list = await route.GET(req("/api/admin/knowledge/categories"));
+    const route = await import("@/app/api/admin/knowledge-categories/route");
+    const list = await route.GET(req("/api/admin/knowledge-categories"));
     assert.strictEqual(list.status, 200);
     assert.deepStrictEqual((await list.json()).categories, [
       { slug: "brewing", label: "Brewing", builtIn: true },
     ]);
 
     const created = await route.POST(
-      req("/api/admin/knowledge/categories", "POST", {
+      req("/api/admin/knowledge-categories", "POST", {
         slug: "water-quality",
         label: "Water Quality",
       })
@@ -141,15 +141,15 @@ describe("GET/POST /api/admin/knowledge/categories", () => {
   });
 });
 
-describe("PUT/DELETE /api/admin/knowledge/categories/[slug]", () => {
+describe("PUT/DELETE /api/admin/knowledge-categories/[slug]", () => {
   it("renames and deletes categories without accepting slug changes", async () => {
     const route = await import(
-      "@/app/api/admin/knowledge/categories/[slug]/route"
+      "@/app/api/admin/knowledge-categories/[slug]/route"
     );
     const params = { params: Promise.resolve({ slug: "water-quality" }) };
 
     const renamed = await route.PUT(
-      req("/api/admin/knowledge/categories/water-quality", "PUT", {
+      req("/api/admin/knowledge-categories/water-quality", "PUT", {
         slug: "water-quality",
         label: "Water Chemistry",
       }),
@@ -158,7 +158,7 @@ describe("PUT/DELETE /api/admin/knowledge/categories/[slug]", () => {
     assert.strictEqual(renamed.status, 200);
 
     const mismatch = await route.PUT(
-      req("/api/admin/knowledge/categories/water-quality", "PUT", {
+      req("/api/admin/knowledge-categories/water-quality", "PUT", {
         slug: "other",
         label: "Other",
       }),
@@ -167,7 +167,7 @@ describe("PUT/DELETE /api/admin/knowledge/categories/[slug]", () => {
     assert.strictEqual(mismatch.status, 400);
 
     const deleted = await route.DELETE(
-      req("/api/admin/knowledge/categories/water-quality", "DELETE"),
+      req("/api/admin/knowledge-categories/water-quality", "DELETE"),
       params
     );
     assert.strictEqual(deleted.status, 200);

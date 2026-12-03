@@ -307,7 +307,9 @@ export function knowledgeCategoryLabel(
   if (value === KNOWLEDGE_UNCATEGORIZED) return "Uncategorized";
   const managed = categories.find((category) => category.slug === value);
   if (managed) return managed.label;
-  return KNOWLEDGE_CATEGORY_LABELS[value] ?? humanizeKnowledgeSlug(value);
+  return Object.prototype.hasOwnProperty.call(KNOWLEDGE_CATEGORY_LABELS, value)
+    ? KNOWLEDGE_CATEGORY_LABELS[value as KnowledgeCategory]
+    : humanizeKnowledgeSlug(value);
 }
 
 export function sortKnowledgeCategories(
@@ -688,7 +690,8 @@ function bodySnippet(body: string, needle: string): string {
 // the ranking explainable; callers bound the candidate set server-side.
 export function searchKnowledgeArticles(
   articles: KnowledgeArticleView[],
-  rawQuery: string
+  rawQuery: string,
+  categories: KnowledgeCategoryView[] = []
 ): KnowledgeSearchHit[] {
   const queryText = rawQuery.trim().toLowerCase();
   if (!queryText) return [];
@@ -697,7 +700,7 @@ export function searchKnowledgeArticles(
   for (const article of articles) {
     const title = article.title.toLowerCase();
     const summary = article.summary.toLowerCase();
-    const category = knowledgeCategoryLabel(article.category).toLowerCase();
+    const category = knowledgeCategoryLabel(article.category, categories).toLowerCase();
     const tags = article.tags.join(" ").toLowerCase();
     const body = article.bodyMarkdown;
 
@@ -716,7 +719,7 @@ export function searchKnowledgeArticles(
     });
   }
 
-  return hits.sort((a, b) => b.score - a.score).slice(0, 50);
+  return hits.sort((a, b) => b.score - a.score);
 }
 
 /**

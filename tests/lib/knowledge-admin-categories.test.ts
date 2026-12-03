@@ -265,6 +265,20 @@ describe("metadata-only knowledge classification", () => {
     assert.strictEqual(stored?.bodyMarkdown, before.bodyMarkdown);
   });
 
+  it("rejects nested document paths before touching revision records", async () => {
+    const { updateKnowledgeClassification } = await admin();
+
+    const status = await statusOf(() =>
+      updateKnowledgeClassification(
+        "example/versions/v001",
+        { category: "quality-control", documentType: "sop" },
+        actor
+      )
+    );
+
+    assert.strictEqual(status, 404);
+  });
+
   it("allows uncategorized classification", async () => {
     const {
       createKnowledgeArticle,

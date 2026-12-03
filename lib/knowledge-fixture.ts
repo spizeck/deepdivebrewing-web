@@ -250,7 +250,7 @@ export function createFixtureKnowledgeApi(): KnowledgeApi {
   return {
     listArticles: async () => articles.map(toKnowledgeSummary),
     searchArticles: async (queryText) =>
-      searchKnowledgeArticles(articles, queryText),
+      searchKnowledgeArticles(articles, queryText, categories),
     listCategories: async () => sortKnowledgeCategories(categories),
     createCategory: async (input) => {
       if (categories.some((category) => category.slug === input.slug)) {
