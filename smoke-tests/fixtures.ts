@@ -6,10 +6,6 @@ import { test as base, expect } from "playwright/test";
  * External isolation — tests must not depend on third-party availability:
  * - Cross-origin requests (GA4/gtag, Firebase endpoints, fonts, …) are
  *   aborted. The suite never talks to production services.
- * - Same-origin `/_vercel/*` requests are fulfilled with an empty script.
- *   @vercel/analytics and @vercel/speed-insights inject script tags pointing
- *   at platform-only endpoints that 404 under a plain `next start`; stubbing
- *   them keeps the console clean without weakening the error checks.
  *
  * Runtime guards — collected during each test and asserted empty at
  * teardown, so any unexpected browser failure fails the test:
@@ -59,13 +55,6 @@ export const test = base.extend({
     await page.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
-      if (url.pathname.startsWith("/_vercel/")) {
-        return route.fulfill({
-          status: 200,
-          contentType: "application/javascript",
-          body: "",
-        });
-      }
       return route.continue();
     });
 

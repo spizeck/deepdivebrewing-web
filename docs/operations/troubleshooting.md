@@ -294,18 +294,6 @@ Note: before that click, `/contact` intentionally shows a styled placeholder —
 
 ---
 
-## Analytics scripts returning 404 locally
-
-**Visible symptom:** Running `npm run start` locally shows 404 errors for `/_vercel/insights/script.js` or `/_vercel/speed-insights/script.js`.
-
-**Likely cause:** Vercel Analytics and Speed Insights scripts are injected by the Vercel edge network. They are not served by the local Next.js server.
-
-**Recommended fix:** This is expected during local development and can be ignored. Verify these scripts load on a deployed Vercel preview or production URL.
-
-**When to escalate:** If the scripts also fail on a deployed Vercel URL, check that Analytics and Speed Insights are enabled in the Vercel project dashboard.
-
----
-
 ## Incorrect www or HTTP redirects
 
 **Visible symptom:** Visiting `http://deepdivebrewing.com`, `http://www.deepdivebrewing.com`, or `https://www.deepdivebrewing.com` does not redirect to `https://deepdivebrewing.com`.

@@ -101,11 +101,6 @@ export default function PrivacyPage() {
         Google Analytics runs under Google Consent Mode: analytics cookies are stored and read
         only when you allow analytics. If you decline, no analytics cookies are stored.
       </p>
-      <p>
-        We also use Vercel Analytics from our hosting provider. It&rsquo;s cookieless and collects
-        only aggregate traffic and page-speed data.
-      </p>
-
       <hr />
 
       <h2>The third parties that keep this site running</h2>

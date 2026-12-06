@@ -1,7 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
-import { SpeedInsights } from "@vercel/speed-insights/next";
-import { Analytics } from "@vercel/analytics/next";
 import { SiteFooter } from "@/components/site-footer";
 import { AnalyticsClickTracker } from "@/components/analytics-click-tracker";
 import { PageViewTracker } from "@/components/page-view-tracker";
@@ -176,8 +174,6 @@ export default function RootLayout({
         </a>
         {children}
         <SiteFooter />
-        <SpeedInsights />
-        <Analytics />
       </body>
     </html>
   );

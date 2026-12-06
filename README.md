@@ -21,7 +21,7 @@ The site markets Deep Dive Brewing Co beers, tells the brewery story, lists part
 - **Tailwind CSS v4** and **shadcn/ui**
 - **Firebase** — Firestore, Storage, and Authentication (Google sign-in)
 - **MDX** for long-form content
-- **Vercel** hosting, preview deployments, and Analytics/Speed Insights
+- **Vercel** hosting and preview deployments
 - **Google Analytics 4** via GTM/gtag
 - **Resend** for trade-inquiry email delivery
 
