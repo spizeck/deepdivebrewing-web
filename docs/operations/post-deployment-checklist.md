@@ -92,7 +92,7 @@ Run this checklist after every production deployment or after any significant co
 
 ## Analytics
 
-- [ ] Google Analytics 4 and Vercel Analytics scripts load on deployed URLs.
+- [ ] Google Analytics 4 scripts load on deployed URLs.
 - [ ] Events such as `where_to_buy_click`, `directions_click`, `tour_inquiry_click`, `trade_form_start`, and `trade_form_success` fire when expected.
 - [ ] No personal information is sent with analytics events.
 
@@ -100,7 +100,6 @@ Run this checklist after every production deployment or after any significant co
 
 - [ ] Open the browser console on the homepage, `/beers`, a beer detail page, `/where-to-buy`, `/contact`, and `/admin`.
 - [ ] Look for CSP violations, 4xx/5xx errors, or JavaScript exceptions.
-- [ ] Ignore expected local-only messages such as Vercel Analytics 404s when running `npm run start` locally.
 
 ## Response headers
 

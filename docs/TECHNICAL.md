@@ -30,9 +30,9 @@ Major responsibilities:
   plus custom claims (`admin`, `role: "admin" | "superadmin"`) backed by
   `adminUsers` records, enforced server-side by the Admin SDK and in
   Firestore/Storage security rules.
-- **Analytics** — GA4 via `gtag`, Vercel Analytics, and Vercel Speed Insights,
-  plus a small custom event layer for beer views, trade-form conversion, and
-  outbound partner clicks.
+- **Analytics** — GA4 via GTM/gtag, plus a small custom event layer for beer
+  views, trade-form conversion, and outbound partner clicks. Vercel Analytics
+  and Speed Insights are intentionally disabled.
 - **Deployment / rebuild** — the site is statically prerendered on Vercel; an
   authorized "rebuild" action calls a Vercel deploy hook so admin content edits
   reach the live site.
@@ -1111,8 +1111,8 @@ placeholder values exist anywhere in CI.
 - **Browser smoke tests (`smoke-tests/`):** Playwright suite run by CI after
   the build; Playwright's `webServer` starts `next start` on a fixed local
   port. Credential-free and deterministic — cross-origin requests (GA4,
-  Firebase, etc.) are aborted and Vercel's `/_vercel/*` script endpoints are
-  stubbed, so the suite never touches production services and asserts the
+  Firebase, etc.) are aborted, so the suite never touches production services
+  and asserts the
   stable shells/empty states that render without Firestore data. Covers the
   homepage, `/beers`, the `/beers/[slug]` not-found path, `/about`, `/trade`,
   `/contact`, `/where-to-buy`, and the `/admin` sign-in shell. Chromium only —

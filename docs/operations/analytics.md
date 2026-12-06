@@ -15,9 +15,9 @@ Issue #24 audit and the Issue #56 GTM migration.
 | **Vercel Speed Insights** | Disabled; package and telemetry intentionally removed because the owner does not use this paid service | Not used |
 | `lib/log.ts` structured logs | Server observability | Server only — **separate system**, do not cross-wire |
 
-GA4 (via GTM) and Vercel Analytics both record page traffic. That overlap is
-intentional and harmless: GA4 is the marketing/funnel tool; Vercel Analytics
-is the product analytics tool bundled with hosting.
+GA4 (via GTM) is the only page-traffic analytics system intentionally used by
+the application. Vercel Analytics and Speed Insights are disabled and receive
+no events.
 
 The historical `G-MZT00CPF0Y` measurement ID sometimes cited in docs/issues
 is stale — the live property is `G-5VBQTMP37H` (verified in production). The

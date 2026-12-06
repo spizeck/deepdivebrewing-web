@@ -14,11 +14,10 @@ This document reflects the Issue #23 audit. Lab numbers below are
 | Vercel Speed Insights | Disabled and intentionally not installed because the owner does not use this paid telemetry service. | Not applicable. |
 | Playwright/browser timing | Manual observation of specific behaviors. | Not a percentile metric. |
 
-**Never claim a field CWV improvement from lab numbers.** After a perf PR
-ships, check Speed Insights in the Vercel dashboard over the following
-days/weeks to confirm real-user impact. At audit time Speed Insights had no
-repository-visible tooling configured — treat dashboard review as a manual
-post-deploy step.
+**Never claim a field CWV improvement from lab numbers.** Vercel Speed
+Insights is intentionally disabled, so the project does not currently collect
+field RUM through Vercel; use Search Console/CrUX field data when available
+and treat Lighthouse as a diagnostic only.
 
 ## Baseline methodology (Issue #23)
 
@@ -164,12 +163,13 @@ a specific budget tied to that problem.
      absent from public-route HTML.
    - `curl -s localhost:3100/<route> | grep -o 'src="[^"]*\.js"'` — check
      no unexpected chunks on public routes.
-4. For field data, review Vercel Speed Insights after deploy.
+4. For field data, use Search Console/CrUX when available; Vercel Speed
+   Insights is intentionally disabled.
 
 ## Intentionally unautomated checks
 
 - Lighthouse runs (local only — see CI note above).
-- Speed Insights dashboard review post-deploy.
+- Search Console/CrUX field-data review where available.
 - Filmstrip/visual verification that the hero still fades video over the
   poster and that reduced-motion shows the static poster (covered by the
   a11y smoke test for reduced motion).

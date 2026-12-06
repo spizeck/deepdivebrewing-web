@@ -13,7 +13,7 @@ error alerting — plus existing analytics for product questions.
 | Server logs | Vercel dashboard → project → **Logs** (runtime) | API-route and render failures, operational events, full error detail |
 | Build logs | Vercel deployment → **Build Logs** | Prerender/static-generation failures |
 | Admin audit logs | Firestore `adminAuditLogs` collection | Who did which admin action (business audit, not error tracking) |
-| GA4 / Vercel Analytics / Speed Insights | respective dashboards | Product and traffic questions only — **not** error monitoring |
+| GA4 | Google Analytics dashboard | Product and traffic questions only — **not** error monitoring |
 | Browser smoke tests | CI `Verify` job | Catch unhandled page errors, console errors, and 5xx/4xx responses on every PR before deploy |
 
 ## Error monitoring (Sentry)
@@ -82,8 +82,7 @@ Layout:
   navigation URLs with query strings, console output, or fetch targets.
 - **No Session Replay** (no replay integration is configured — DOM, input,
   and screen recording are off by construction), no profiling, and no
-  performance tracing (`tracesSampleRate: 0`). Vercel Analytics/Speed
-  Insights already cover performance.
+  performance tracing (`tracesSampleRate: 0`).
 - **No release-health session tracking**: the SDK's default session
   integrations are removed (`BrowserSession` in `instrumentation-client.ts`,
   `ProcessSession` in `sentry.server.config.ts`), so Sentry receives error
