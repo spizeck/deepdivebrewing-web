@@ -11,7 +11,7 @@ This document reflects the Issue #23 audit. Lab numbers below are
 | Source | What it is | What it is not |
 | --- | --- | --- |
 | Lighthouse (local production build, simulated mobile throttling) | Reproducible lab diagnostic. Good for finding bottlenecks and relative before/after comparisons. | Real-user Core Web Vitals. Simulated throttling inflates absolute numbers vs. real devices. |
-| Vercel Speed Insights | Real-user field data (p75 LCP/CLS/INP) collected from production visitors via `@vercel/speed-insights`. | Not usable for pre-merge verification — a change must reach production before it shows up here. |
+| Vercel Speed Insights | Disabled and intentionally not installed because the owner does not use this paid telemetry service. | Not applicable. |
 | Playwright/browser timing | Manual observation of specific behaviors. | Not a percentile metric. |
 
 **Never claim a field CWV improvement from lab numbers.** After a perf PR

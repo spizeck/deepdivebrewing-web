@@ -989,9 +989,8 @@ and the production activation checklist — lives in
   handled by `AnalyticsClickTracker` (delegated click listener, whitelisted
   snake-cased params via `collectAnalyticsParams`). Canonical taxonomy:
   `docs/operations/analytics.md`.
-- **Vercel Analytics & Speed Insights:** `@vercel/analytics/next` `<Analytics/>`
-  and `@vercel/speed-insights/next` `<SpeedInsights/>` mounted in the root
-  layout — no config, automatic page-view/Web-Vitals collection.
+- **Vercel Analytics & Speed Insights:** disabled and intentionally not
+  installed because the owner does not use these paid telemetry services.
 - **Logging/diagnostics:** server code emits single-line structured JSON via
   `lib/log.ts` (`logInfo`/`logWarn`/`logError`, stable dot-namespaced event
   names, `requestId` correlation via `x-vercel-id`, defensive sensitive-key

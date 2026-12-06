@@ -11,8 +11,8 @@ Issue #24 audit and the Issue #56 GTM migration.
 | --- | --- | --- |
 | **Klaro** (`klaro` npm package, BSD-3-Clause — bundled, self-hosted) | Visitor consent for optional services; drives Google Consent Mode signals | All builds on public pages — bundled code needs no vendor service or ID; `/admin*` excluded (see [Consent](#consent--klaro--google-consent-mode-v2)) |
 | **Google Tag Manager** → **GA4** (`G-5VBQTMP37H`) | Marketing analytics: page views, custom events, funnels | Production only — the container script renders only when `VERCEL_ENV === "production"` AND `NEXT_PUBLIC_GTM_ID` is set; tag behavior gated by Consent Mode |
-| **Vercel Analytics** (`@vercel/analytics`) | Independent page-view + Web Analytics product (cookieless, aggregate — outside CMP scope) | All builds (Vercel handles environment behavior internally) — not routed through GTM |
-| **Vercel Speed Insights** (`@vercel/speed-insights`) | Field RUM for Core Web Vitals — see `performance.md` | All builds; do not remove — it's the field-perf source |
+| **Vercel Analytics** | Disabled; package and telemetry intentionally removed because the owner does not use this paid service | Not used |
+| **Vercel Speed Insights** | Disabled; package and telemetry intentionally removed because the owner does not use this paid service | Not used |
 | `lib/log.ts` structured logs | Server observability | Server only — **separate system**, do not cross-wire |
 
 GA4 (via GTM) and Vercel Analytics both record page traffic. That overlap is
