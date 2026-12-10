@@ -113,22 +113,19 @@ export const test = base.extend({
     page.on("requestfailed", (req) => {
       const url = new URL(req.url());
       if (url.origin !== origin) return;
-      // Next.js cancels in-flight RSC/prefetch fetches when a link unmounts
-      // or a newer navigation supersedes them — an expected abort, not a
-      // failure. (Only reachable with real content data; CI's empty-state
-      // build issues no such requests.)
-      if (
-        req.failure()?.errorText === "net::ERR_ABORTED" &&
-        url.searchParams.has("_rsc")
-      ) {
-        return;
-      }
+      // net::ERR_ABORTED is a browser-side cancellation, not a network or
+      // server failure: Next.js cancels superseded RSC/prefetch/static
+      // preloads, and Chromium cancels images whose elements leave the page.
+      // Connection failures, resets, and HTTP error statuses remain guarded
+      // by the other listeners.
+      if (req.failure()?.errorText === "net::ERR_ABORTED") return;
       problems.push(
         `requestfailed: ${req.url()} (${req.failure()?.errorText ?? "?"})`
       );
     });
     page.on("response", (res) => {
-      if (new URL(res.url()).origin !== origin) return;
+      const responseUrl = new URL(res.url());
+      if (responseUrl.origin !== origin) return;
       const isDocument = res.request().resourceType() === "document";
       const isProblem = isDocument ? res.status() >= 500 : res.status() >= 400;
       if (isProblem) {
