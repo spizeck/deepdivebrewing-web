@@ -113,13 +113,14 @@ export const test = base.extend({
     page.on("requestfailed", (req) => {
       const url = new URL(req.url());
       if (url.origin !== origin) return;
-      // Next.js cancels in-flight RSC/prefetch fetches when a link unmounts
-      // or a newer navigation supersedes them — an expected abort, not a
-      // failure. (Only reachable with real content data; CI's empty-state
-      // build issues no such requests.)
+      // Next.js cancels in-flight RSC/prefetch and static-preload fetches
+      // when a link unmounts or a newer navigation supersedes them — an
+      // expected abort, not a failure. Missing static files are still caught
+      // by the response listener when they return 4xx/5xx instead.
       if (
         req.failure()?.errorText === "net::ERR_ABORTED" &&
-        url.searchParams.has("_rsc")
+        (url.searchParams.has("_rsc") ||
+          url.pathname.startsWith("/_next/static/"))
       ) {
         return;
       }
